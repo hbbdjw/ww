@@ -34,7 +34,7 @@ import com.ww.runtime.migration.MigrationTask;
 import com.ww.runtime.migration.MigrationTaskStore;
 import com.ww.runtime.placement.Placement;
 import com.ww.runtime.placement.PlacementStore;
-import com.ww.runtime.scheduler.LeaseStore;
+import com.ww.runtime.scheduler.LeaderService;
 import com.ww.runtime.scheduler.ReconcileLoop;
 
 /**
@@ -76,7 +76,7 @@ public class RuntimeScheduleController {
     private final MigrationTaskStore migrationTaskStore;
     private final MigrationEngine migrationEngine;
     private final ReconcileLoop reconcileLoop;
-    private final LeaseStore leaseStore;
+    private final LeaderService leaderService;
     private final PlacementStore placementStore;
     private final CapabilityStateStore capabilityStateStore;
     private final CacheCapability cacheCapability;
@@ -88,7 +88,7 @@ public class RuntimeScheduleController {
     public RuntimeScheduleController(MigrationTaskStore migrationTaskStore,
                                      MigrationEngine migrationEngine,
                                      ReconcileLoop reconcileLoop,
-                                     LeaseStore leaseStore,
+                                     LeaderService leaderService,
                                      PlacementStore placementStore,
                                      CapabilityStateStore capabilityStateStore,
                                      CacheCapability cacheCapability,
@@ -99,7 +99,7 @@ public class RuntimeScheduleController {
         this.migrationTaskStore = Objects.requireNonNull(migrationTaskStore, "migrationTaskStore");
         this.migrationEngine = Objects.requireNonNull(migrationEngine, "migrationEngine");
         this.reconcileLoop = Objects.requireNonNull(reconcileLoop, "reconcileLoop");
-        this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
+        this.leaderService = Objects.requireNonNull(leaderService, "leaderService");
         this.placementStore = Objects.requireNonNull(placementStore, "placementStore");
         this.capabilityStateStore = Objects.requireNonNull(capabilityStateStore, "capabilityStateStore");
         this.cacheCapability = Objects.requireNonNull(cacheCapability, "cacheCapability");
@@ -204,7 +204,7 @@ public class RuntimeScheduleController {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("reset", true);
         response.put("isLeader", reconcileLoop.isLeader());
-        response.put("leader", leaseStore.currentOwner().orElse(null));
+        response.put("leader", leaderService.currentLeader());
         return ResponseEntity.ok(response);
     }
 

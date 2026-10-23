@@ -31,8 +31,8 @@ class RuntimeAdminControllerSuspicionTest {
                 "memory", 1000, 3, 6, 3.0, 8.0, 2, 200, 3, 100L, 0L,
                 new RuntimeProperties.Scheduler(10_000L, 3_000L, 2_000L),
                 4096, 1, 0.10, 30_000, 30_000, 12_000L, 1, quorumEnabled, true,
-                null, null, null,
-                new RuntimeProperties.Security(30, 10), null, null);
+                null, null, null, null,
+                new RuntimeProperties.Security(30, 10), null, null, null, null, null);
     }
 
     private InMemoryNodeRegistry registryWithThreeActive() {

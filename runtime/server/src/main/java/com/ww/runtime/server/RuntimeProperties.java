@@ -14,7 +14,9 @@ import com.ww.runtime.scheduler.SchedulerConfig;
  * → {@code runtime.node.id}）&gt; application.yml &gt; 本类 {@code @DefaultValue} 默认值。</p>
  *
  * @param node                本节点标识与对外地址
- * @param store               持久化模式：{@code jdbc}（PostgreSQL，默认）或 {@code memory}（进程内，单测/演示）
+ * @param store               持久化模式：{@code jdbc}（PostgreSQL 事实源，默认）、
+ *                            {@code memory}（进程内，单测/演示）或 {@code raft}
+ *                            （Ratis 共识事实源，PG 降级为只读投影 + 日志库）
  * @param heartbeatIntervalMs 心跳间隔（毫秒）
  * @param suspectAfterMisses  连续错过多少个心跳周期判 SUSPECTED（φ 暖窗期回退阈值）
  * @param deadAfterMisses     连续错过多少个心跳周期判 DEAD（φ 暖窗期回退阈值）
@@ -42,10 +44,13 @@ import com.ww.runtime.scheduler.SchedulerConfig;
  *                            替代旧的「空分区迁移」静默丢失路径；false 回退旧行为
  * @param migration           迁移引擎参数
  * @param capabilities        能力注册选项
+ * @param monitor             节点监控采集/存储/推送参数
  * @param log                 日志采集与实时推送配置
  * @param security            安全与会话配置
  * @param route               数据面路由视图模式与刷新周期
  * @param fence               本地写租约（Phase 2 fencing）参数
+ * @param raft                控制面共识层（Ratis voter/目录/组 UUID）
+ * @param shadow              S2 影子双写（JDBC 主 + Raft 影子比对）
  */
 @ConfigurationProperties(prefix = "runtime")
 public record RuntimeProperties(
@@ -73,10 +78,14 @@ public record RuntimeProperties(
         @DefaultValue("true") boolean healingQuarantineEnabled,
         @DefaultValue Migration migration,
         @DefaultValue Capabilities capabilities,
+        @DefaultValue Monitor monitor,
         @DefaultValue Log log,
         @DefaultValue Security security,
         @DefaultValue Route route,
-        @DefaultValue Fence fence) {
+        @DefaultValue Fence fence,
+        @DefaultValue Raft raft,
+        @DefaultValue Shadow shadow,
+        @DefaultValue Projection projection) {
 
     public RuntimeProperties {
         if (route == null) {
@@ -85,11 +94,35 @@ public record RuntimeProperties(
         if (fence == null) {
             fence = new Fence(5_000L, 1_000L, 1_000L, 256);
         }
+        if (raft == null) {
+            raft = new Raft(false, "", "", Raft.DEFAULT_GROUP_UUID);
+        }
+        if (shadow == null) {
+            shadow = new Shadow(false, 300_000L, 10_000);
+        }
+        if (projection == null) {
+            projection = new Projection(10_000L);
+        }
+        if (monitor == null) {
+            monitor = new Monitor(true, 5, 5000, 30, 12, 60_000L, 500, 10_000L, "",
+                    new Monitor.Collectors(true, true, true, true));
+        }
         if (node == null) {
             throw new IllegalArgumentException("runtime.node must not be null");
         }
-        if (!"jdbc".equals(store) && !"memory".equals(store)) {
-            throw new IllegalArgumentException("runtime.store must be 'jdbc' or 'memory', got: " + store);
+        if (!"jdbc".equals(store) && !"memory".equals(store) && !"raft".equals(store)) {
+            throw new IllegalArgumentException(
+                    "runtime.store must be 'jdbc', 'memory' or 'raft', got: " + store);
+        }
+        if ("raft".equals(store)) {
+            raft.validateForUse();
+        }
+        if (raft.enabled() || shadow.raftEnabled()) {
+            if (shadow.raftEnabled() && !"jdbc".equals(store)) {
+                throw new IllegalArgumentException(
+                        "runtime.shadow.raft-enabled=true requires runtime.store=jdbc");
+            }
+            raft.validateForUse();
         }
         if (heartbeatIntervalMs <= 0) {
             throw new IllegalArgumentException("runtime.heartbeat-interval-ms must be > 0, got " + heartbeatIntervalMs);
@@ -259,9 +292,70 @@ public record RuntimeProperties(
         }
     }
 
-    /** 日志采集与实时推送：rt_log 落库开关与批量参数（SSE/gRPC 广播始终启用）。 */
-    public record Log(
+    /**
+     * 节点监控（rt_node_metric 时序采集/存储/SSE 推送）。
+     *
+     * <p>本记录是<b>启动默认值</b>；页面动态覆盖值存 {@code rt_cluster_config}
+     * 的 {@code monitor.config} 行，生效优先级：DB 覆盖 &gt; 本配置。校验与
+     * {@code MonitorConfig} 紧凑构造器同口径（写入口共用）。</p>
+     */
+    public record Monitor(
             @DefaultValue("true") boolean enabled,
+            @DefaultValue("5") int intervalSeconds,
+            @DefaultValue("5000") int pushIntervalMs,
+            @DefaultValue("30") int retentionDays,
+            @DefaultValue("12") int batchSize,
+            @DefaultValue("60000") long flushIntervalMs,
+            @DefaultValue("500") int historyMaxPoints,
+            @DefaultValue("10000") long configPollMs,
+            /** 磁盘挂载点白名单（逗号分隔；空=自动探测物理文件系统）。 */
+            @DefaultValue("") String diskMounts,
+            @DefaultValue Collectors collectors) {
+
+        /** 分采集器开关（性能与可观测的取舍粒度）。 */
+        public record Collectors(
+                @DefaultValue("true") boolean os,
+                @DefaultValue("true") boolean io,
+                @DefaultValue("true") boolean net,
+                @DefaultValue("true") boolean jvm) {
+        }
+
+        public Monitor {
+            if (intervalSeconds < 1) {
+                throw new IllegalArgumentException(
+                        "runtime.monitor.interval-seconds must be >= 1, got " + intervalSeconds);
+            }
+            if (pushIntervalMs < 1000) {
+                throw new IllegalArgumentException(
+                        "runtime.monitor.push-interval-ms must be >= 1000, got " + pushIntervalMs);
+            }
+            if (retentionDays < 1) {
+                throw new IllegalArgumentException(
+                        "runtime.monitor.retention-days must be >= 1, got " + retentionDays);
+            }
+            if (batchSize < 1) {
+                throw new IllegalArgumentException(
+                        "runtime.monitor.batch-size must be >= 1, got " + batchSize);
+            }
+            if (flushIntervalMs < 1000) {
+                throw new IllegalArgumentException(
+                        "runtime.monitor.flush-interval-ms must be >= 1000, got " + flushIntervalMs);
+            }
+            if (configPollMs < 1000) {
+                throw new IllegalArgumentException(
+                        "runtime.monitor.config-poll-ms must be >= 1000, got " + configPollMs);
+            }
+            if (diskMounts == null) {
+                diskMounts = "";
+            }
+            if (collectors == null) {
+                collectors = new Collectors(true, true, true, true);
+            }
+        }
+    }
+
+    /** 日志采集与实时推送：rt_log 落库开关与批量参数（SSE/gRPC 广播始终启用）。 */
+    public record Log(            @DefaultValue("true") boolean enabled,
             @DefaultValue("200") int batchSize,
             @DefaultValue("1000") long flushIntervalMs,
             @DefaultValue("10000") int queueCapacity) {
@@ -347,6 +441,87 @@ public record RuntimeProperties(
         }
     }
 
+    /**
+     * 控制面共识层（Apache Ratis 嵌入式 Raft）。
+     *
+     * @param enabled   是否内嵌 Raft voter（S3 事实源模式；S2 影子模式由 shadow.raft-enabled 触发）
+     * @param voters    逗号分隔 {@code nodeId@host:port} 列表（单元素 = 1-voter 退化，满足单节点独立运行）
+     * @param stateDir  Raft 数据目录（日志/状态机/快照；禁止磁盘快照回滚，重置 = 清空目录）
+     * @param groupUuid Raft 组 UUID（全集群一致常量）
+     */
+    public record Raft(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("") String voters,
+            @DefaultValue("") String stateDir,
+            @DefaultValue(Raft.DEFAULT_GROUP_UUID) String groupUuid) {
+
+        public static final String DEFAULT_GROUP_UUID = "6a5c1f6e-9c3a-4a4e-9f6c-2b8d1e0f0a01";
+
+        void validateForUse() {
+            if (voters == null || voters.isBlank()) {
+                throw new IllegalArgumentException(
+                        "runtime.raft.voters must not be empty when raft is enabled");
+            }
+            if (stateDir == null || stateDir.isBlank()) {
+                throw new IllegalArgumentException(
+                        "runtime.raft.state-dir must not be empty when raft is enabled");
+            }
+            try {
+                java.util.UUID.fromString(groupUuid);
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(
+                        "runtime.raft.group-uuid must be a valid UUID, got: " + groupUuid);
+            }
+        }
+
+        java.util.List<String> parsedVoters() {
+            return java.util.Arrays.stream(voters.split(","))
+                    .map(String::trim)
+                    .filter(entry -> !entry.isEmpty())
+                    .toList();
+        }
+    }
+
+    /**
+     * S2 影子双写：JDBC 主写 + Raft 影子异步重放 + 周期全量比对。
+     *
+     * @param raftEnabled       影子开关（要求 store=jdbc）
+     * @param compareIntervalMs 全量归一化比对周期
+     * @param queueCapacity     影子写队列容量（满则丢弃计数，绝不反压主链路）
+     */
+    public record Shadow(
+            @DefaultValue("false") boolean raftEnabled,
+            @DefaultValue("300000") long compareIntervalMs,
+            @DefaultValue("10000") int queueCapacity) {
+
+        public Shadow {
+            if (compareIntervalMs < 10_000L) {
+                throw new IllegalArgumentException(
+                        "runtime.shadow.compare-interval-ms must be >= 10000, got " + compareIntervalMs);
+            }
+            if (queueCapacity <= 0) {
+                throw new IllegalArgumentException(
+                        "runtime.shadow.queue-capacity must be > 0, got " + queueCapacity);
+            }
+        }
+    }
+
+    /**
+     * raft 模式的 PG 投影器：leader 周期性把状态机投影回 rt_* 表（只读查询索引）。
+     *
+     * @param intervalMs 投影周期（结构哈希未变时仅做遥测小写）
+     */
+    public record Projection(
+            @DefaultValue("10000") long intervalMs) {
+
+        public Projection {
+            if (intervalMs < 1_000L) {
+                throw new IllegalArgumentException(
+                        "runtime.projection.interval-ms must be >= 1000, got " + intervalMs);
+            }
+        }
+    }
+
     /** 安全配置：会话与权限缓存的有效期（分钟）。 */
     public record Security(
             @DefaultValue("30") int sessionTimeoutMinutes,
@@ -373,6 +548,14 @@ public record RuntimeProperties(
                 suspicionQuorumEnabled, healingQuarantineEnabled);
     }
 
+    /** 转换为共识层配置：selfId 复用节点 ID；store=raft（事实源）与影子模式都需要内嵌 voter。 */
+    public com.ww.runtime.consensus.RaftRuntimeConfig toRaftRuntimeConfig(com.ww.runtime.common.NodeId self) {
+        boolean enabled = raft.enabled() || shadow.raftEnabled() || "raft".equals(store);
+        return new com.ww.runtime.consensus.RaftRuntimeConfig(enabled, self.value(),
+                raft.parsedVoters(), java.nio.file.Path.of(raft.stateDir()),
+                java.util.UUID.fromString(raft.groupUuid()));
+    }
+
     /** 转换为 membership 模块配置（紧凑构造器内建校验）。 */
     public MembershipConfig toMembershipConfig() {
         // 仲裁开启时本地 DEAD 不得直写注册表（由 leader 多数票提升）；关闭时保持传统语义。
@@ -386,5 +569,16 @@ public record RuntimeProperties(
     public MigrationConfig toMigrationConfig() {
         return new MigrationConfig(migration.maxConcurrent(), migration.maxBytesPerSecond(),
                 migration.chunkSize(), migration.ackWindow(), migration.partitionFreezeTtlMs());
+    }
+
+    /** 转换为 monitor 模块配置（校验以 MonitorConfig 紧凑构造器为准，语义与本记录同口径）。 */
+    public com.ww.runtime.monitor.MonitorConfig toMonitorConfig() {
+        return new com.ww.runtime.monitor.MonitorConfig(
+                monitor.enabled(), monitor.intervalSeconds(), monitor.pushIntervalMs(),
+                monitor.retentionDays(), monitor.batchSize(), monitor.flushIntervalMs(),
+                monitor.historyMaxPoints(), monitor.configPollMs(), monitor.diskMounts(),
+                new com.ww.runtime.monitor.MonitorConfig.Collectors(
+                        monitor.collectors().os(), monitor.collectors().io(),
+                        monitor.collectors().net(), monitor.collectors().jvm()));
     }
 }

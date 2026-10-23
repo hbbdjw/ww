@@ -1,0 +1,326 @@
+syntax = "proto3";
+
+package runtime.consensus.v1;
+
+option java_package = "com.ww.runtime.proto.consensus";
+option java_multiple_files = true;
+
+// ============================================================================
+// 控制面共识命令契约（runtime-consensus / ControlPlaneStateMachine）
+//
+// 确定性铁律：
+//   1. applyTransaction 内禁止读取 wall-clock / 随机数 / 依赖哈希迭代序；
+//      所有时间值由 leader 在 propose 时刻计算并随命令携带（*_millis 字段）。
+//   2. CAS 失败不抛异常：日志条目照常提交，ResultEnvelope.ok=false 携带原因，
+//      各节点 apply 后状态确定性一致。
+//   3. 状态机内部自增 ID（如 migration task_id）由计数器分配，计数器进快照。
+//
+// 不进共识的高频/可丢数据（走 gossip + 内存 + PG 投影）：
+//   - rt_node.heartbeat_at 与资源快照（NodeRegistry.heartbeat）
+//   - PlacementStore.renewLeases / releaseLeases / dbNowMillis（leader 本地租约语义）
+//   - rt_log / monitor / lb / rbac
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// 领域值对象（镜像 runtime-common / 各模块 record，枚举用字符串保持演进弹性）
+// ---------------------------------------------------------------------------
+
+message ResourceSnapshotV {
+  double cpu_percent = 1;
+  int64 mem_total_bytes = 2;
+  int64 mem_used_bytes = 3;
+  int64 disk_total_bytes = 4;
+  int64 disk_used_bytes = 5;
+  int64 updated_at_millis = 6;
+}
+
+message NodeInfoV {
+  string node_id = 1;
+  string host = 2;
+  int32 grpc_port = 3;
+  int32 http_port = 4;
+  string state = 5;          // NodeState: JOINING/ACTIVE/SUSPECTED/DEAD/LEAVING
+  int64 state_epoch = 6;
+  double weight = 7;
+  ResourceSnapshotV resources = 8;
+  string zone = 9;
+}
+
+// capability 为 CapabilityType 别名（mock/cache/storage），与 rt_* 表列一致
+message PlacementV {
+  string capability = 1;
+  int32 partition = 2;
+  string node_id = 3;
+  string role = 4;           // PlacementRole: PRIMARY/REPLICA
+  int64 epoch = 5;
+  int64 valid_after_ms = 6;
+}
+
+message CapabilityRecordV {
+  string node_id = 1;
+  string capability = 2;     // CapabilityType 枚举名（MOCK/CACHE/STORAGE）
+  string desired = 3;        // CapabilityState 枚举名
+  string actual = 4;
+  int64 updated_at_millis = 5;
+}
+
+message MigrationTaskV {
+  int64 task_id = 1;
+  string capability = 2;
+  int32 partition = 3;
+  string from_node = 4;
+  string to_node = 5;
+  string state = 6;          // MigrationTaskState 枚举名
+  int64 checkpoint_offset = 7;
+  int64 items_done = 8;
+  string checkpoint_json = 9;
+  int64 updated_at_millis = 10;
+}
+
+message DecommissionRecordV {
+  string node_id = 1;
+  string state = 2;          // DecommissionState 枚举名
+  bool force = 3;
+  string detail = 4;
+  int64 started_at_millis = 5;
+  int64 updated_at_millis = 6;
+  optional int64 completed_at_millis = 7;
+}
+
+message ConfigEntryV {
+  string key = 1;
+  string value = 2;
+  int64 version = 3;
+}
+
+message SuspicionVoteV {
+  string suspect = 1;
+  string observer = 2;
+  double phi = 3;
+  int64 updated_at_millis = 4;
+}
+
+message DegradedPartitionV {
+  string capability = 1;
+  int32 partition = 2;
+  string owner = 3;
+  int64 since_ms = 4;
+  string reason = 5;
+}
+
+message CapabilityRevisionV {
+  string capability = 1;
+  int64 revision = 2;
+}
+
+// ---------------------------------------------------------------------------
+// 写命令（按 store 分组；propose_time_millis = leader 提交时刻墙钟）
+// ---------------------------------------------------------------------------
+
+// NodeRegistry（heartbeat 不进共识）
+message RegisterNodeCmd {
+  NodeInfoV info = 1;
+  int64 propose_time_millis = 2;
+}
+message MarkNodeStateCmd {
+  string node_id = 1;
+  string new_state = 2;
+  int64 propose_time_millis = 3;
+}
+message TombstoneNodeCmd {
+  string node_id = 1;
+  int64 propose_time_millis = 2;
+}
+
+// PlacementStore
+message ReplaceAllPlacementsCmd {
+  string capability = 1;
+  repeated PlacementV placements = 2;
+  int64 propose_time_millis = 3;
+}
+message CutoverCmd {
+  string capability = 1;
+  int32 partition = 2;
+  string new_node = 3;
+  int64 expected_epoch = 4;
+  // 新主延迟生效时刻（leader propose 时计算 = now + 租约TTL + 安全余量），
+  // 给旧主本地写租约留过期窗口；0 = 立即生效（memory 模式旧语义）
+  int64 valid_after_millis = 5;
+}
+message PromoteReplicaCmd {
+  string capability = 1;
+  int32 partition = 2;
+  string new_node = 3;
+  int64 expected_epoch = 4;
+  int64 valid_after_millis = 5;
+}
+message PartitionReplicasFixV {
+  int32 partition = 1;
+  repeated string new_replicas = 2;
+}
+message ReassignReplicasCmd {
+  string capability = 1;
+  repeated PartitionReplicasFixV fixes = 2;   // 单条与批量统一走 fixes
+}
+
+// CapabilityStateStore
+message SetDesiredCmd {
+  string node_id = 1;
+  string capability = 2;
+  string desired_state = 3;
+  int64 propose_time_millis = 4;
+}
+message SetActualCmd {
+  string node_id = 1;
+  string capability = 2;
+  string actual_state = 3;
+  int64 propose_time_millis = 4;
+}
+message DeleteCapabilityCmd {
+  string node_id = 1;
+}
+
+// MigrationTaskStore（task_id 由状态机计数器分配，经 ResultEnvelope 返回）
+message CreateMigrationTaskCmd {
+  string capability = 1;
+  int32 partition = 2;
+  string from_node = 3;
+  string to_node = 4;
+  int64 propose_time_millis = 5;
+}
+message TransitionMigrationTaskCmd {
+  int64 task_id = 1;
+  string new_state = 2;      // CAS：状态机内校验合法跃迁
+  int64 propose_time_millis = 3;
+}
+message SaveMigrationProgressCmd {
+  int64 task_id = 1;
+  int64 checkpoint_offset = 2;
+  int64 items_done = 3;
+  string checkpoint_json = 4;
+  int64 propose_time_millis = 5;
+}
+
+// DecommissionStore
+message UpsertDecommissionCmd {
+  DecommissionRecordV record = 1;
+}
+message SetDecommissionStateCmd {
+  string node_id = 1;
+  string state = 2;
+  string detail = 3;
+  int64 propose_time_millis = 4;
+}
+
+// ClusterConfigStore（version 乐观锁）
+message PutConfigCmd {
+  string key = 1;
+  string value = 2;
+  int64 expected_version = 3;
+}
+message DeleteConfigCmd {
+  string key = 1;
+  int64 expected_version = 2;
+}
+
+// NodeSuspicionStore
+message VoteSuspicionCmd {
+  string suspect = 1;
+  string observer = 2;
+  double phi = 3;
+  int64 vote_millis = 4;
+}
+message RecallSuspicionCmd {
+  string suspect = 1;
+  string observer = 2;
+}
+message ClearSuspicionCmd {
+  string suspect = 1;
+}
+message PruneSuspicionCmd {
+  int64 cutoff_millis = 1;   // = propose 时刻 now - ttlMillis，由 leader 计算
+}
+
+// DegradedPartitionStore
+message MarkDegradedCmd {
+  string capability = 1;
+  int32 partition = 2;
+  string owner = 3;
+  string reason = 4;
+  int64 mark_millis = 5;
+}
+message ClearDegradedCmd {
+  string capability = 1;
+  int32 partition = 2;
+}
+
+// 影子期 bootstrap：把 JDBC 既有全量状态一次性导入状态机。
+// restore 语义为逐表 upsert，重复 apply 幂等；仅应在状态机为空时提交。
+message BootstrapImportCmd {
+  SnapshotEnvelope state = 1;
+}
+
+// NodeRegistry 心跳（节流进共识：默认 5s/节点，非每秒）——
+// sweepStaleJoiningOrphans 等消费者依赖 resources.updatedAtMillis 的
+// 新鲜度，快速存活判定仍由 gossip φ 检测承担，不进共识。
+message HeartbeatNodeCmd {
+  string node_id = 1;
+  ResourceSnapshotV resources = 2;
+  int64 propose_time_millis = 3;
+}
+
+// ---------------------------------------------------------------------------
+// 信封
+// ---------------------------------------------------------------------------
+
+message CommandEnvelope {
+  oneof cmd {
+    RegisterNodeCmd register_node = 1;
+    MarkNodeStateCmd mark_node_state = 2;
+    TombstoneNodeCmd tombstone_node = 3;
+    ReplaceAllPlacementsCmd replace_all_placements = 4;
+    CutoverCmd cutover = 5;
+    PromoteReplicaCmd promote_replica = 6;
+    ReassignReplicasCmd reassign_replicas = 7;
+    SetDesiredCmd set_desired = 8;
+    SetActualCmd set_actual = 9;
+    DeleteCapabilityCmd delete_capability = 10;
+    CreateMigrationTaskCmd create_migration_task = 11;
+    TransitionMigrationTaskCmd transition_migration_task = 12;
+    SaveMigrationProgressCmd save_migration_progress = 13;
+    UpsertDecommissionCmd upsert_decommission = 14;
+    SetDecommissionStateCmd set_decommission_state = 15;
+    PutConfigCmd put_config = 16;
+    DeleteConfigCmd delete_config = 17;
+    VoteSuspicionCmd vote_suspicion = 18;
+    RecallSuspicionCmd recall_suspicion = 19;
+    ClearSuspicionCmd clear_suspicion = 20;
+    PruneSuspicionCmd prune_suspicion = 21;
+    MarkDegradedCmd mark_degraded = 22;
+    ClearDegradedCmd clear_degraded = 23;
+    BootstrapImportCmd bootstrap_import = 24;
+    HeartbeatNodeCmd heartbeat_node = 25;
+  }
+}
+
+// 通用命令结果：CAS 失败经 ok=false + message 表达；
+// numeric_result 按命令语义复用（markState→state_epoch；createTask→task_id）。
+message ResultEnvelope {
+  bool ok = 1;
+  string message = 2;
+  int64 numeric_result = 3;
+}
+
+// 全量快照（takeSnapshot 单文件 dump；加载后配合 lastAppliedIndex 回放日志）
+message SnapshotEnvelope {
+  repeated NodeInfoV nodes = 1;
+  repeated PlacementV placements = 2;
+  repeated CapabilityRevisionV placement_revisions = 3;
+  repeated CapabilityRecordV capabilities = 4;
+  repeated MigrationTaskV migration_tasks = 5;
+  int64 next_migration_task_id = 6;
+  repeated DecommissionRecordV decommissions = 7;
+  repeated ConfigEntryV configs = 8;
+  repeated SuspicionVoteV suspicions = 9;
+  repeated DegradedPartitionV degraded = 10;
+}

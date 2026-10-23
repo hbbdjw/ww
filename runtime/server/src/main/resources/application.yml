@@ -61,6 +61,25 @@ runtime:
     safety-margin-ms: ${RUNTIME_FENCE_SAFETY_MARGIN_MS:1000}
     lease-batch-size: ${RUNTIME_FENCE_LEASE_BATCH_SIZE:256}
 
+  # 控制面共识层（Apache Ratis 嵌入式 Raft）。
+  # voters 单元素 = 1-voter 退化（单节点独立运行）；3 元素 = 标准 quorum。
+  # state-dir 禁止用旧磁盘快照回滚（Raft 日志分叉）；重置节点 = 清空该目录。
+  raft:
+    enabled: ${RUNTIME_RAFT_ENABLED:false}
+    voters: ${RUNTIME_RAFT_VOTERS:}
+    state-dir: ${RUNTIME_RAFT_STATE_DIR:}
+    group-uuid: ${RUNTIME_RAFT_GROUP_UUID:6a5c1f6e-9c3a-4a4e-9f6c-2b8d1e0f0a01}
+
+  # S2 影子双写：JDBC 主写 + Raft 影子异步重放 + 周期全量归一化比对（要求 store=jdbc）
+  shadow:
+    raft-enabled: ${RUNTIME_SHADOW_RAFT_ENABLED:false}
+    compare-interval-ms: ${RUNTIME_SHADOW_COMPARE_INTERVAL_MS:300000}
+    queue-capacity: ${RUNTIME_SHADOW_QUEUE_CAPACITY:10000}
+
+  # raft 模式：leader 周期性把状态机投影回 rt_* 表（UI/运维 SQL 只读索引）
+  projection:
+    interval-ms: ${RUNTIME_PROJECTION_INTERVAL_MS:10000}
+
   heartbeat-interval-ms: ${RUNTIME_HEARTBEAT_INTERVAL_MS:1000}
   # 固定超时仅作 φ 暖窗期（冷启动/重连样本不足）回退判定
   suspect-after-misses: ${RUNTIME_SUSPECT_AFTER_MISSES:3}
@@ -73,10 +92,14 @@ runtime:
   dead-confirmations: ${RUNTIME_DEAD_CONFIRMATIONS:2}
   phi-max-sample-size: ${RUNTIME_PHI_MAX_SAMPLE_SIZE:200}
   phi-min-samples: ${RUNTIME_PHI_MIN_SAMPLES:3}
-  # 心跳间隔标准差下限（毫秒）：稳态零方差时防止检测器瞬间过敏
-  phi-min-std-deviation-ms: ${RUNTIME_PHI_MIN_STD_DEVIATION_MS:100}
-  # 可接受暂停（毫秒）：窗口内静默不计怀疑度，容忍 GC/调度停顿（0=不额外宽限）
-  phi-acceptable-pause-ms: ${RUNTIME_PHI_ACCEPTABLE_PAUSE_MS:0}
+  # 心跳间隔标准差下限（毫秒）：稳态零方差时防止检测器瞬间过敏。
+  # 1s 间隔下若钳在 100ms，φ=3 只需静默 ~1.3s、φ=8 ~1.56s——VM 的 GC 停顿/宿主 CPU
+  # 争抢/代理链路抖动动辄几百毫秒即触发 SUSPECTED，造成节点反复 flap。放宽到 400ms
+  # 让正常抖动落在容忍带内。
+  phi-min-std-deviation-ms: ${RUNTIME_PHI_MIN_STD_DEVIATION_MS:400}
+  # 可接受暂停（毫秒）：窗口内静默不计怀疑度，容忍 GC/调度停顿（0=不额外宽限）。
+  # 默认给 800ms 宽限：短于此的静默不累积 φ，直接消除瞬时停顿引发的 flap。
+  phi-acceptable-pause-ms: ${RUNTIME_PHI_ACCEPTABLE_PAUSE_MS:800}
 
   scheduler:
     ttl-ms: ${RUNTIME_SCHEDULER_TTL_MS:10000}
@@ -134,6 +157,33 @@ runtime:
     # 半同步超时策略：false=降级应答（WARN + at-risk 观测后照常返回，可用性优先）；
     # true=fail-closed（503 拒绝，一致性优先——宁可写失败也不应答可能丢失的请求）
     storage-semi-sync-fail-closed: ${RUNTIME_CAPABILITIES_STORAGE_SEMI_SYNC_FAIL_CLOSED:false}
+
+  # 节点监控（rt_node_metric 时序采集 → PG 有界存储 → SSE 实时推送，前端"运维监控>节点监控"）
+  # 本块是启动默认值；页面"监控设置"可写 rt_cluster_config 动态覆盖（DB 覆盖 > 本配置，≤10s 全集群生效）
+  monitor:
+    # 总开关：false 时不采样不落库（保留清理仍运行），页面可热开启
+    enabled: ${RUNTIME_MONITOR_ENABLED:true}
+    # 采样周期（秒）：性能与可观测的取舍，5s 下 3 节点 30 天 ≈ 155 万行（约 400MB）
+    interval-seconds: ${RUNTIME_MONITOR_INTERVAL_SECONDS:5}
+    # SSE 推送周期（毫秒）：无订阅者时不拉对端、不序列化
+    push-interval-ms: ${RUNTIME_MONITOR_PUSH_INTERVAL_MS:5000}
+    # 指标保留天数（存储有界红线）：每节点每日批量删除自己的过期行
+    retention-days: ${RUNTIME_MONITOR_RETENTION_DAYS:30}
+    # 落库批量：样本数或滞留时间先到者触发一条多值 INSERT（每节点每分钟一次写）
+    batch-size: ${RUNTIME_MONITOR_BATCH_SIZE:12}
+    flush-interval-ms: ${RUNTIME_MONITOR_FLUSH_INTERVAL_MS:60000}
+    # 历史查询降采样点数上限（Grafana auto-step 语义）
+    history-max-points: ${RUNTIME_MONITOR_HISTORY_MAX_POINTS:500}
+    # 动态配置轮询周期（毫秒）：version 未变仅一次 PK SELECT
+    config-poll-ms: ${RUNTIME_MONITOR_CONFIG_POLL_MS:10000}
+    # 磁盘挂载点白名单（逗号分隔；空=自动探测 ext/xfs/btrfs/nfs 物理文件系统）
+    disk-mounts: ${RUNTIME_MONITOR_DISK_MOUNTS:}
+    # 分采集器开关（Windows 开发机 io/net 无 /proc 自动降级，无需显式关）
+    collectors:
+      os: ${RUNTIME_MONITOR_COLLECTORS_OS:true}
+      io: ${RUNTIME_MONITOR_COLLECTORS_IO:true}
+      net: ${RUNTIME_MONITOR_COLLECTORS_NET:true}
+      jvm: ${RUNTIME_MONITOR_COLLECTORS_JVM:true}
 
   # 日志采集与实时推送（rt_log 落库 + /rt/log/stream SSE + 跨节点 gRPC 聚合）
   log:

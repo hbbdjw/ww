@@ -28,8 +28,8 @@ class AuthSessionServiceTest {
                 new RuntimeProperties.Node("node-1", "localhost", 0, 1.0, ""),
                 "memory", 1000, 3, 6, 3.0, 8.0, 2, 200, 3, 100L, 0L,
                 null, 4096, 1, 0.1, 30000, 30000, 12000L, 1, false, true,
-                null, null, null,
-                new RuntimeProperties.Security(30, 10), null, null);
+                null, null, null, null,
+                new RuntimeProperties.Security(30, 10), null, null, null, null, null);
         sessions = new AuthSessionService(cache, store, props);
     }
 

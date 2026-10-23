@@ -99,7 +99,8 @@ public final class RbacSeeder {
         List<String> perms = List.of(
                 "system:user:add", "system:user:edit", "system:user:remove", "system:user:reset",
                 "system:dept:add", "system:dept:edit", "system:dept:remove",
-                "system:role:add", "system:role:edit", "system:role:remove"
+                "system:role:add", "system:role:edit", "system:role:remove",
+                "system:monitor:edit"
         );
         int order = 0;
         for (String perm : perms) {
@@ -156,10 +157,38 @@ public final class RbacSeeder {
                 LOG.info("RBAC incremental menu added: {} ({}, perms={})",
                         menu.name(), menu.path(), menu.perms());
             }
+            added += ensureLatestButtonPerms(directoryId, all);
             return added;
         } catch (RuntimeException e) {
             LOG.warn("RBAC incremental menu ensure failed (will retry on next startup): {}", e.getMessage());
             return 0;
         }
+    }
+
+    /** 版本迭代新增的按钮级权限（type=F、无 path，按 perms 幂等补齐并绑定超管）。 */
+    private int ensureLatestButtonPerms(long directoryId, List<RbacStore.Menu> all) {
+        List<String> wantedPerms = List.of(
+                "system:monitor:edit"
+        );
+        int added = 0;
+        int order = 0;
+        for (String perm : wantedPerms) {
+            boolean exists = all.stream().anyMatch(m -> perm.equals(m.perms()));
+            if (!exists) {
+                long menuId = store.createMenu(new RbacStore.Menu(0, directoryId, perm, "F",
+                        null, perm, null, 200 + order, 1, 1));
+                store.findRoleByKey(SUPER_ADMIN_KEY).ifPresent(role -> {
+                    List<Long> ids = new ArrayList<>(store.findMenuIdsByRole(role.roleId()));
+                    if (!ids.contains(menuId)) {
+                        ids.add(menuId);
+                        store.bindRoleMenus(role.roleId(), ids);
+                    }
+                });
+                added++;
+                LOG.info("RBAC incremental button perm added: {}", perm);
+            }
+            order++;
+        }
+        return added;
     }
 }

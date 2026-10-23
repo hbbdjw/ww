@@ -13,7 +13,8 @@
     <artifactId>runtime-parent</artifactId>
     <packaging>pom</packaging>
     <name>runtime-parent</name>
-    <description>distributed-runtime 基础框架聚合模块（Spring-free 核心 + server 组装层）</description>
+    <description>distributed-runtime 聚合模块：单工程 runtime-server
+        （2026-10 由 12 模块合并为单模块，包结构 com.ww.runtime.* 保持不变）</description>
 
     <!-- Netty 统一钉版：grpc-netty 1.62.x 需要 Netty 4.1.x；继承链上游（Spring Boot 4 BOM）
          管理的 4.2.x 会破坏 HTTP/2 流式传输（HPACK 解码错误/巨型消息）。
@@ -27,21 +28,20 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- Apache Ratis（嵌入式 Raft）：ratis-grpc 的 gRPC/Netty/protobuf 经
+                 ratis-thirdparty-misc shaded 重定位（org.apache.ratis.thirdparty.*），
+                 与上方 netty-bom 钉版及根 pom 的 grpc-bom 1.62.2 互不干扰。 -->
+            <dependency>
+                <groupId>org.apache.ratis</groupId>
+                <artifactId>ratis-bom</artifactId>
+                <version>3.2.2</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
     <modules>
-        <module>common</module>
-        <module>proto</module>
-        <module>cluster</module>
-        <module>membership</module>
-        <module>capability</module>
-        <module>placement</module>
-        <module>scheduler</module>
-        <module>migration</module>
-        <module>log</module>
-        <module>data</module>
-        <module>lb</module>
         <module>server</module>
     </modules>
 </project>

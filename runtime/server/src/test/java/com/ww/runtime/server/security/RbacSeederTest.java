@@ -38,7 +38,7 @@ class RbacSeederTest {
         long buttonCount = menus.stream().filter(m -> "F".equals(m.menuType())).count();
         assertThat(directoryCount).isEqualTo(1);
         assertThat(menuCount).isEqualTo(8);
-        assertThat(buttonCount).isEqualTo(10);
+        assertThat(buttonCount).isEqualTo(11);
 
         RbacStore.Role superAdmin = store.findRoleByKey(RbacSeeder.SUPER_ADMIN_KEY).orElseThrow();
         assertThat(superAdmin.roleName()).isEqualTo("超级管理员");
@@ -51,13 +51,13 @@ class RbacSeederTest {
         assertThat(passwordEncoder.matches(RbacSeeder.DEFAULT_PASSWORD, admin.password())).isTrue();
         assertThat(store.findRoleIdsByUser(admin.userId())).containsExactly(superAdmin.roleId());
 
-        // 超管聚合得到全部 8 个 list 权限与 10 个按钮权限
+        // 超管聚合得到全部 8 个 list 权限与 11 个按钮权限
         RbacStore.UserPermissions permissions = store.loadPermissions(admin.userId());
         assertThat(permissions.roleKeys()).containsExactly(RbacSeeder.SUPER_ADMIN_KEY);
-        assertThat(permissions.perms()).hasSize(18);
+        assertThat(permissions.perms()).hasSize(19);
         assertThat(permissions.perms())
                 .contains("system:user:list", "system:user:add", "system:cluster:list",
-                        "system:log:list", "system:monitor:list");
+                        "system:log:list", "system:monitor:list", "system:monitor:edit");
     }
 
     @Test
@@ -71,7 +71,8 @@ class RbacSeederTest {
                 RbacSeeder.SUPER_ADMIN_KEY, 0, 1, 1, null, 1L, 1L));
         store.bindRoleMenus(roleId, List.of(directoryId));
 
-        assertThat(seeder.ensureLatestMenus()).isEqualTo(1);
+        // 老库缺运维监控菜单 + monitor:edit 按钮权限，两者一并补齐
+        assertThat(seeder.ensureLatestMenus()).isEqualTo(2);
 
         RbacStore.Menu monitor = store.listMenus().stream()
                 .filter(m -> "/system/monitor".equals(m.path()))
@@ -80,8 +81,13 @@ class RbacSeederTest {
         assertThat(monitor.menuType()).isEqualTo("C");
         assertThat(monitor.perms()).isEqualTo("system:monitor:list");
         assertThat(monitor.icon()).isEqualTo("mdi:chart-line");
+        RbacStore.Menu editPerm = store.listMenus().stream()
+                .filter(m -> "system:monitor:edit".equals(m.perms()) && "F".equals(m.menuType()))
+                .findFirst()
+                .orElseThrow();
         // 追加绑定给超级管理员，且不影响既有授权
-        assertThat(store.findMenuIdsByRole(roleId)).containsExactly(directoryId, monitor.menuId());
+        assertThat(store.findMenuIdsByRole(roleId))
+                .containsExactlyInAnyOrder(directoryId, monitor.menuId(), editPerm.menuId());
 
         // 幂等：再次执行不重复插入
         assertThat(seeder.ensureLatestMenus()).isZero();

@@ -112,6 +112,8 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
     private final com.ww.runtime.migration.RoutingPartitionAdapter routingPartitionAdapter;
     private final RbacSeeder rbacSeeder;
     private final com.ww.runtime.server.lb.LbRefresher lbRefresher;
+    private final com.ww.runtime.monitor.MonitorSampler monitorSampler;
+    private final ObjectProvider<com.ww.runtime.server.store.ShadowModeSupport> shadowSupport;
 
     private volatile boolean running;
 
@@ -142,7 +144,9 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
                                com.ww.runtime.server.cache.PartitionSweeper partitionSweeper,
                                com.ww.runtime.migration.RoutingPartitionAdapter routingPartitionAdapter,
                                RbacSeeder rbacSeeder,
-                               com.ww.runtime.server.lb.LbRefresher lbRefresher) {
+                               com.ww.runtime.server.lb.LbRefresher lbRefresher,
+                               com.ww.runtime.monitor.MonitorSampler monitorSampler,
+                               ObjectProvider<com.ww.runtime.server.store.ShadowModeSupport> shadowSupport) {
         this.dataSource = dataSource;
         this.props = props;
         this.self = self;
@@ -171,6 +175,8 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
         this.routingPartitionAdapter = routingPartitionAdapter;
         this.rbacSeeder = rbacSeeder;
         this.lbRefresher = lbRefresher;
+        this.monitorSampler = monitorSampler;
+        this.shadowSupport = shadowSupport;
     }
 
     @Override
@@ -182,6 +188,12 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
 
         // (1) 自检 + DDL bootstrap（jdbc 模式；异常快速失败）
         bootstrapStore();
+
+        // (1.5) 影子模式：Schema 就绪后把 JDBC 存量导入 Raft 影子状态机（未启用时 no-op）
+        com.ww.runtime.server.store.ShadowModeSupport shadow = shadowSupport.getIfAvailable();
+        if (shadow != null) {
+            shadow.importIfNeeded();
+        }
 
         // (2) gRPC 服务注册：host.start 之前（GrpcServerHost 启动后拒绝 addService）。
         //     MembershipService 不在此列——其 start() 内部自行 addService（见第 3 步）。
@@ -213,6 +225,10 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
         // (4.5) LB 配置/节点视图刷新守护：注册表已含本节点 ACTIVE 行，立即加载配置并周期轮询。
         //       默认 enabled=false，启动本身不改变任何数据面行为。
         lbRefresher.start();
+
+        // (4.6) 节点监控采样守护：注册表已有自注册行（host/state 供 SSE 帧组装）；
+        //       enabled=false 时 tick 空转，动态配置可热开启。
+        monitorSampler.start();
 
         // (5) 注册能力模块 + 初始期望态（仅首启写 env 值——已有记录=管理面已显式设置，
         //     env 不覆盖，否则「UI 禁用节点 → 重启被 env 复活」破坏期望态持久化语义）。
@@ -285,6 +301,7 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
         LOG.info("runtime-server stopping: nodeId={}", self);
 
         lbRefresher.stop(); // 最先停：停机过程中不再分发到正在退出的节点
+        monitorSampler.stop(); // 停采停写：停机尾段的样本无展示价值，不必再碰正在下线的 PG
         reconcileLoop.stop();
         storageReplicator.stop();
         storageGrpcServer.close();
@@ -329,7 +346,8 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
         LogSchema.bootstrap(ds);
         RbacSchema.bootstrap(ds);
         com.ww.runtime.lb.LbSchema.bootstrap(ds);
-        LOG.info("DDL bootstrap completed (cluster/capability/placement/degraded/scheduler/migration/log/rbac/lb)");
+        com.ww.runtime.monitor.MonitorSchema.bootstrap(ds);
+        LOG.info("DDL bootstrap completed (cluster/capability/placement/degraded/scheduler/migration/log/rbac/lb/monitor)");
         // 跨节点互斥播种：多节点同时首启时避免并发插入 admin/超管角色撞唯一约束导致启动失败；
         // 增量菜单补齐同处互斥区（sys_menu.path 无唯一约束，防止多节点并发插入重复菜单）
         RbacSchema.seedExclusively(ds, () -> {

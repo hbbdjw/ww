@@ -44,7 +44,13 @@ if ($env:RUNTIME_NODE_HOST_OVERRIDE) {
 $env:RUNTIME_NODE_ID = 'node-0'
 $env:RUNTIME_NODE_GRPC_PORT = '9100'
 $env:SERVER_PORT = '8090'
-$env:RUNTIME_STORE = 'jdbc'
+# store 模式：默认 jdbc；试用共识事实源设 $env:RUNTIME_STORE_MODE='raft' 后再运行（1-voter 退化）
+if (-not $env:RUNTIME_STORE) { $env:RUNTIME_STORE = if ($env:RUNTIME_STORE_MODE) { $env:RUNTIME_STORE_MODE } else { 'jdbc' } }
+
+# ---- 控制面共识层（Ratis）：单节点 = 1-voter 退化模式 ----
+# 纪律：raft 目录禁止用旧磁盘/文件快照回滚（日志分叉）；重置 = 清空目录后重启
+$env:RUNTIME_RAFT_VOTERS = 'node-0@127.0.0.1:19870'
+$env:RUNTIME_RAFT_STATE_DIR = Join-Path $PSScriptRoot 'data\node0\raft'
 
 # ---- PostgreSQL（WSL 宿主机 PG 18；默认 ww/ww 是错的，必须用真实凭据）----
 $env:SPRING_DATASOURCE_URL = 'jdbc:postgresql://localhost:5432/ww'

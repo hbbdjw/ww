@@ -3,7 +3,9 @@ package com.ww.runtime.server;
 import com.ww.runtime.capability.CapabilitySchema;
 import com.ww.runtime.capability.CapabilityStateStore.CapabilityRecord;
 import com.ww.runtime.capability.JdbcCapabilityStateStore;
+import com.ww.runtime.cluster.ClusterConfigStore;
 import com.ww.runtime.cluster.ClusterSchema;
+import com.ww.runtime.cluster.JdbcClusterConfigStore;
 import com.ww.runtime.cluster.JdbcNodeRegistry;
 import com.ww.runtime.lb.JdbcLbConfigStore;
 import com.ww.runtime.lb.LbConfig;
@@ -18,6 +20,7 @@ import com.ww.runtime.common.NodeState;
 import com.ww.runtime.common.PlacementRole;
 import com.ww.runtime.common.ResourceSnapshot;
 import com.ww.runtime.migration.MigrationSchema;
+import com.ww.runtime.monitor.MonitorSchema;
 import com.ww.runtime.placement.JdbcPlacementStore;
 import com.ww.runtime.placement.Placement;
 import com.ww.runtime.placement.PlacementEngine;
@@ -84,6 +87,7 @@ class RuntimePostgresSmokeIT {
         MigrationSchema.bootstrap(dataSource);
         RbacSchema.bootstrap(dataSource);
         LbSchema.bootstrap(dataSource);
+        MonitorSchema.bootstrap(dataSource);
     }
 
     /** ① 5 个 Schema.bootstrap（重复执行验证幂等）后 6 张表全部存在于 public schema。 */
@@ -97,6 +101,7 @@ class RuntimePostgresSmokeIT {
         MigrationSchema.bootstrap(dataSource);
         RbacSchema.bootstrap(dataSource);
         LbSchema.bootstrap(dataSource);
+        MonitorSchema.bootstrap(dataSource);
 
         Set<String> tables = new HashSet<>();
         try (Connection conn = dataSource.getConnection();
@@ -121,7 +126,8 @@ class RuntimePostgresSmokeIT {
                 "sys_menu",
                 "sys_user_role",
                 "sys_role_menu",
-                "rt_lb_config");
+                "rt_lb_config",
+                "rt_node_metric");
 
         // rt_node 幂等加列 http_port 必须存在（旧库 ALTER 升级路径）
         Set<String> nodeColumns = new HashSet<>();
@@ -149,10 +155,45 @@ class RuntimePostgresSmokeIT {
         assertThat(placementColumns).contains("lease_until_ms", "valid_after_ms");
     }
 
+    /** JdbcClusterConfigStore（监控动态配置底座）：真实 PG 上的乐观锁首建/更新/删除语义。 */
+    @Test
+    void clusterConfigStoreOptimisticLockRoundTrip() {
+        JdbcClusterConfigStore store = new JdbcClusterConfigStore(dataSource);
+        String key = "it.monitor.config." + System.nanoTime();
+        try {
+            assertThat(store.get(key)).isEmpty();
+            assertThat(store.versionOf(key)).isZero();
+
+            assertThat(store.putIfVersion(key, "v1", 0L)).isTrue();
+            assertThat(store.putIfVersion(key, "racing", 0L)).isFalse(); // 首建竞争：行已存在
+            assertThat(store.get(key)).hasValueSatisfying(e -> {
+                assertThat(e.value()).isEqualTo("v1");
+                assertThat(e.version()).isEqualTo(1L);
+            });
+
+            assertThat(store.putIfVersion(key, "stale", 9L)).isFalse(); // 版本不符：后写者失败
+            assertThat(store.putIfVersion(key, "v2", 1L)).isTrue();
+            assertThat(store.versionOf(key)).isEqualTo(2L);
+
+            assertThat(store.deleteIfVersion(key, 1L)).isFalse();
+            assertThat(store.deleteIfVersion(key, 2L)).isTrue();
+            assertThat(store.versionOf(key)).isZero();
+        } finally {
+            // 失败路径兜底清理（成功路径已删）
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "DELETE FROM rt_cluster_config WHERE cfg_key = ?")) {
+                ps.setString(1, key);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
     /** ⑥ JdbcRbacStore：部门/角色/菜单/用户 + 关系绑定往返，loadPermissions 聚合权限标识。 */
     @Test
-    void rbacStoreRelationRoundTripAndPermissions() {
-        JdbcRbacStore rbac = new JdbcRbacStore(dataSource);
+    void rbacStoreRelationRoundTripAndPermissions() {        JdbcRbacStore rbac = new JdbcRbacStore(dataSource);
         long now = System.currentTimeMillis();
 
         long deptId = rbac.createDept(new RbacStore.Dept(0, 0L, "冒烟公司", 0,

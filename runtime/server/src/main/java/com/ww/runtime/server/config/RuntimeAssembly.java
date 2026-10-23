@@ -660,7 +660,7 @@ public class RuntimeAssembly {
 
     @Bean
     ReconcileLoop reconcileLoop(NodeId self,
-                                LeaseStore leaseStore,
+                                com.ww.runtime.scheduler.LeaderService leaderService,
                                 NodeRegistry registry,
                                 CapabilityStateStore capabilityStore,
                                 PlacementStore placementStore,
@@ -673,7 +673,7 @@ public class RuntimeAssembly {
                                 com.ww.runtime.placement.DegradedPartitionStore degradedPartitionStore,
                                 RuntimeProperties props,
                                 Clock clock) {
-        return new ReconcileLoop(self, leaseStore, registry, capabilityStore, placementStore,
+        return new ReconcileLoop(self, leaderService, registry, capabilityStore, placementStore,
                 engine, planner, commands, migration, decommission, props.toSchedulerConfig(), clock,
                 suspicionStore, degradedPartitionStore);
     }
@@ -717,6 +717,57 @@ public class RuntimeAssembly {
     }
 
     // ------------------------------------------------------------------
+    // 节点监控（monitor 核心 Spring-free，此处组装；启停编排在 RuntimeBootstrapper）
+    // ------------------------------------------------------------------
+
+    /** OS 采集器：CPU/内存走系统 MXBean，挂载点自动探测（读不到 /proc/mounts 时退化为盘符根）。 */
+    @Bean
+    com.ww.runtime.monitor.OsCollector osCollector() {
+        return new com.ww.runtime.monitor.OsCollector();
+    }
+
+    @Bean
+    com.ww.runtime.monitor.IoCollector ioCollector(Clock clock) {
+        return new com.ww.runtime.monitor.IoCollector(clock);
+    }
+
+    @Bean
+    com.ww.runtime.monitor.NetCollector netCollector(Clock clock) {
+        return new com.ww.runtime.monitor.NetCollector(clock);
+    }
+
+    @Bean
+    com.ww.runtime.monitor.JvmCollector jvmCollector() {
+        return new com.ww.runtime.monitor.JvmCollector();
+    }
+
+    /** 动态配置源：rt_cluster_config 覆盖行 + 启动默认值合并（version 未变走缓存）。 */
+    @Bean
+    com.ww.runtime.monitor.MonitorConfigSource monitorConfigSource(
+            com.ww.runtime.cluster.ClusterConfigStore clusterConfigStore,
+            RuntimeProperties props,
+            tools.jackson.databind.ObjectMapper objectMapper) {
+        return new com.ww.runtime.server.monitor.ClusterMonitorConfigSource(
+                clusterConfigStore, props.toMonitorConfig(), objectMapper);
+    }
+
+    /** 采样器：单线程 tick（采样/配置轮询/刷盘/保留清理），start/stop 由 Bootstrapper 编排。 */
+    @Bean
+    com.ww.runtime.monitor.MonitorSampler monitorSampler(NodeId self,
+                                                         RuntimeProperties props,
+                                                         com.ww.runtime.monitor.OsCollector osCollector,
+                                                         com.ww.runtime.monitor.IoCollector ioCollector,
+                                                         com.ww.runtime.monitor.NetCollector netCollector,
+                                                         com.ww.runtime.monitor.JvmCollector jvmCollector,
+                                                         com.ww.runtime.monitor.MonitorStore monitorStore,
+                                                         com.ww.runtime.monitor.MonitorConfigSource monitorConfigSource,
+                                                         Clock clock) {
+        return new com.ww.runtime.monitor.MonitorSampler(self, props.toMonitorConfig(),
+                monitorConfigSource, osCollector, ioCollector, netCollector, jvmCollector,
+                monitorStore, clock);
+    }
+
+    // ------------------------------------------------------------------
     // 启动/停机编排（SmartLifecycle：phase=MAX_VALUE，最后启动、最先停机）
     // ------------------------------------------------------------------
 
@@ -748,14 +799,16 @@ public class RuntimeAssembly {
                                             com.ww.runtime.server.cache.PartitionSweeper partitionSweeper,
                                             com.ww.runtime.migration.RoutingPartitionAdapter routingPartitionAdapter,
                                             com.ww.runtime.server.security.RbacSeeder rbacSeeder,
-                                            com.ww.runtime.server.lb.LbRefresher lbRefresher) {
+                                            com.ww.runtime.server.lb.LbRefresher lbRefresher,
+                                            com.ww.runtime.monitor.MonitorSampler monitorSampler,
+                                            ObjectProvider<com.ww.runtime.server.store.ShadowModeSupport> shadowSupport) {
         return new RuntimeBootstrapper(dataSource, props, self, grpcHost, membershipService,
                 migrationServer, clusterControlServer, healthServer, logStreamGrpcServer, nodeRuntime,
                 capabilityManager, capabilityStateStore, mockCapability, cacheCapability, storageCapability,
                 cacheGrpcServer, cacheGrpcClient, storageGrpcServer, storageReplicator, storageGrpcClient,
                 desiredStateWriter, grpcCommandChannel,
                 migrationEngine, reconcileLoop, partitionSweeper, routingPartitionAdapter, rbacSeeder,
-                lbRefresher);
+                lbRefresher, monitorSampler, shadowSupport);
     }
 
     // ------------------------------------------------------------------
@@ -793,6 +846,13 @@ public class RuntimeAssembly {
         }
 
         @Bean
+        com.ww.runtime.scheduler.LeaderService leaderService(LeaseStore leaseStore, NodeId self,
+                                                             RuntimeProperties props) {
+            return new com.ww.runtime.scheduler.LeaseStoreLeaderService(
+                    leaseStore, self, props.toSchedulerConfig().ttlMillis());
+        }
+
+        @Bean
         JdbcMigrationTaskStore migrationTaskStore(DataSource dataSource, Clock clock) {
             return new JdbcMigrationTaskStore(dataSource, clock);
         }
@@ -805,6 +865,16 @@ public class RuntimeAssembly {
         @Bean
         JdbcNodeSuspicionStore nodeSuspicionStore(DataSource dataSource, Clock clock) {
             return new JdbcNodeSuspicionStore(dataSource, clock);
+        }
+
+        @Bean
+        com.ww.runtime.cluster.ClusterConfigStore clusterConfigStore(DataSource dataSource) {
+            return new com.ww.runtime.cluster.JdbcClusterConfigStore(dataSource);
+        }
+
+        @Bean
+        com.ww.runtime.monitor.MonitorStore monitorStore(DataSource dataSource, NodeId self) {
+            return new com.ww.runtime.monitor.JdbcMonitorStore(dataSource, self);
         }
     }
 
@@ -839,6 +909,13 @@ public class RuntimeAssembly {
         }
 
         @Bean
+        com.ww.runtime.scheduler.LeaderService leaderService(LeaseStore leaseStore, NodeId self,
+                                                             RuntimeProperties props) {
+            return new com.ww.runtime.scheduler.LeaseStoreLeaderService(
+                    leaseStore, self, props.toSchedulerConfig().ttlMillis());
+        }
+
+        @Bean
         InMemoryMigrationTaskStore migrationTaskStore(Clock clock) {
             return new InMemoryMigrationTaskStore(clock);
         }
@@ -851,6 +928,210 @@ public class RuntimeAssembly {
         @Bean
         InMemoryNodeSuspicionStore nodeSuspicionStore(Clock clock) {
             return new InMemoryNodeSuspicionStore(clock);
+        }
+
+        @Bean
+        com.ww.runtime.cluster.ClusterConfigStore clusterConfigStore() {
+            return new com.ww.runtime.cluster.InMemoryClusterConfigStore();
+        }
+
+        /** memory 模式不落库：采样/SSE 实时链路照常，历史查询为空。 */
+        @Bean
+        com.ww.runtime.monitor.MonitorStore monitorStore() {
+            return new com.ww.runtime.monitor.NullMonitorStore();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // S2 影子双写：JDBC 主 + Raft 影子（runtime.shadow.raft-enabled=true 时激活）
+    // ------------------------------------------------------------------
+
+    @Configuration
+    @ConditionalOnProperty(name = "runtime.shadow.raft-enabled", havingValue = "true")
+    static class ShadowRaftConfiguration {
+
+        @Bean
+        com.ww.runtime.server.store.ShadowModeSupport shadowModeSupport(
+                RuntimeProperties props,
+                NodeId self,
+                Clock clock,
+                ObjectProvider<DataSource> dataSource,
+                ObjectProvider<NodeRegistry> nodeRegistry,
+                ObjectProvider<PlacementStore> placementStore,
+                ObjectProvider<CapabilityStateStore> capabilityStateStore,
+                ObjectProvider<MigrationTaskStore> migrationTaskStore,
+                ObjectProvider<com.ww.runtime.cluster.decommission.DecommissionStore> decommissionStore,
+                ObjectProvider<com.ww.runtime.cluster.ClusterConfigStore> clusterConfigStore,
+                ObjectProvider<com.ww.runtime.cluster.NodeSuspicionStore> suspicionStore,
+                ObjectProvider<com.ww.runtime.placement.DegradedPartitionStore> degradedStore) {
+            return new com.ww.runtime.server.store.ShadowModeSupport(
+                    props.toRaftRuntimeConfig(self), clock,
+                    props.shadow().compareIntervalMs(),
+                    props.fence().leaseTtlMs() + props.fence().safetyMarginMs(),
+                    props.shadow().queueCapacity(),
+                    dataSource, nodeRegistry, placementStore, capabilityStateStore,
+                    migrationTaskStore, decommissionStore, clusterConfigStore,
+                    suspicionStore, degradedStore);
+        }
+
+        /**
+         * 影子包装 BPP：只对 Jdbc* 主 store 实例做代理包装（返回仅实现端口的 Proxy，
+         * server 内无按 Jdbc 具体类型注入的消费方，已核实）。static 避免 BPP 提前实例化告警。
+         */
+        @Bean
+        static org.springframework.beans.factory.config.BeanPostProcessor shadowStorePostProcessor(
+                ObjectProvider<com.ww.runtime.server.store.ShadowModeSupport> support) {
+            return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    com.ww.runtime.server.store.ShadowModeSupport shadow = support.getIfAvailable();
+                    if (shadow == null) {
+                        return bean;
+                    }
+                    if (bean instanceof JdbcNodeRegistry impl) {
+                        return shadow.wrapIfShadowable(NodeRegistry.class, impl);
+                    }
+                    if (bean instanceof JdbcPlacementStore impl) {
+                        return shadow.wrapIfShadowable(PlacementStore.class, impl);
+                    }
+                    if (bean instanceof JdbcCapabilityStateStore impl) {
+                        return shadow.wrapIfShadowable(CapabilityStateStore.class, impl);
+                    }
+                    if (bean instanceof JdbcMigrationTaskStore impl) {
+                        return shadow.wrapIfShadowable(MigrationTaskStore.class, impl);
+                    }
+                    if (bean instanceof com.ww.runtime.cluster.decommission.JdbcDecommissionStore impl) {
+                        return shadow.wrapIfShadowable(
+                                com.ww.runtime.cluster.decommission.DecommissionStore.class, impl);
+                    }
+                    if (bean instanceof com.ww.runtime.cluster.JdbcClusterConfigStore impl) {
+                        return shadow.wrapIfShadowable(
+                                com.ww.runtime.cluster.ClusterConfigStore.class, impl);
+                    }
+                    if (bean instanceof com.ww.runtime.cluster.JdbcNodeSuspicionStore impl) {
+                        return shadow.wrapIfShadowable(
+                                com.ww.runtime.cluster.NodeSuspicionStore.class, impl);
+                    }
+                    if (bean instanceof com.ww.runtime.placement.JdbcDegradedPartitionStore impl) {
+                        return shadow.wrapIfShadowable(
+                                com.ww.runtime.placement.DegradedPartitionStore.class, impl);
+                    }
+                    return bean;
+                }
+            };
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // S3 事实源翻转：runtime.store=raft —— 控制面元数据以 Ratis 状态机为权威，
+    // PG 降级为只读投影（PgProjector）+ rt_log/monitor/rbac 日志库。
+    // 回退开关：runtime.store=raft→jdbc 一键回退（前提：投影器持续运行保持
+    // rt_* 表新鲜；JdbcLeaseStore/rt_scheduler_lease 保留一个版本再删）。
+    // ------------------------------------------------------------------
+
+    @Configuration
+    @ConditionalOnProperty(name = "runtime.store", havingValue = "raft")
+    static class RaftStoreConfiguration {
+
+        /**
+         * Raft 节点在 bean 初始化期即启动（早于所有 SmartLifecycle，
+         * 保证 RuntimeBootstrapper 的节点注册可走共识）。
+         */
+        @Bean(initMethod = "start", destroyMethod = "close")
+        com.ww.runtime.consensus.RaftNodeBootstrap raftNodeBootstrap(RuntimeProperties props, NodeId self) {
+            return new com.ww.runtime.consensus.RaftNodeBootstrap(props.toRaftRuntimeConfig(self));
+        }
+
+        private static com.ww.runtime.consensus.impl.CommandSink sinkOf(
+                com.ww.runtime.consensus.RaftNodeBootstrap raft) {
+            return raft.gateway()::send;
+        }
+
+        @Bean
+        NodeRegistry nodeRegistry(com.ww.runtime.consensus.RaftNodeBootstrap raft, Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftNodeRegistry(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        @Bean
+        PlacementStore placementStore(com.ww.runtime.consensus.RaftNodeBootstrap raft,
+                                      RuntimeProperties props, Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftPlacementStore(
+                    raft.stateMachine(), sinkOf(raft), clock,
+                    props.fence().leaseTtlMs() + props.fence().safetyMarginMs());
+        }
+
+        @Bean
+        com.ww.runtime.placement.DegradedPartitionStore degradedPartitionStore(
+                com.ww.runtime.consensus.RaftNodeBootstrap raft, Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftDegradedPartitionStore(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        @Bean
+        CapabilityStateStore capabilityStateStore(com.ww.runtime.consensus.RaftNodeBootstrap raft,
+                                                  Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftCapabilityStateStore(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        @Bean
+        MigrationTaskStore migrationTaskStore(com.ww.runtime.consensus.RaftNodeBootstrap raft,
+                                              Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftMigrationTaskStore(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        @Bean
+        DecommissionStore decommissionStore(com.ww.runtime.consensus.RaftNodeBootstrap raft,
+                                            Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftDecommissionStore(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        @Bean
+        NodeSuspicionStore nodeSuspicionStore(com.ww.runtime.consensus.RaftNodeBootstrap raft,
+                                              Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftNodeSuspicionStore(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        @Bean
+        com.ww.runtime.cluster.ClusterConfigStore clusterConfigStore(
+                com.ww.runtime.consensus.RaftNodeBootstrap raft, Clock clock) {
+            return new com.ww.runtime.consensus.impl.RaftClusterConfigStore(
+                    raft.stateMachine(), sinkOf(raft), clock);
+        }
+
+        /** 领导权 = Raft leader（epoch = term）；不再需要租约表。 */
+        @Bean
+        com.ww.runtime.scheduler.LeaderService leaderService(
+                com.ww.runtime.consensus.RaftNodeBootstrap raft) {
+            return new com.ww.runtime.consensus.RaftLeaderService(raft);
+        }
+
+        /** 监控时序仍走 PG（高频可丢，不进共识）。 */
+        @Bean
+        com.ww.runtime.monitor.MonitorStore monitorStore(DataSource dataSource, NodeId self) {
+            return new com.ww.runtime.monitor.JdbcMonitorStore(dataSource, self);
+        }
+
+        /** RBAC 安全域仍走 PG（组件扫描版 JdbcRbacStore 只认 store=jdbc，raft 模式在此显式提供）。 */
+        @Bean
+        com.ww.runtime.server.security.RbacStore rbacStore(DataSource dataSource) {
+            return new com.ww.runtime.server.security.JdbcRbacStore(dataSource);
+        }
+
+        /** leader 专属投影器：状态机 → rt_* 只读索引（UI/Admin/运维 SQL 体验不变）。 */
+        @Bean(initMethod = "start", destroyMethod = "close")
+        com.ww.runtime.server.projection.PgProjector pgProjector(
+                DataSource dataSource,
+                com.ww.runtime.consensus.RaftNodeBootstrap raft,
+                com.ww.runtime.scheduler.LeaderService leaderService,
+                RuntimeProperties props) {
+            return new com.ww.runtime.server.projection.PgProjector(
+                    dataSource, raft.stateMachine(), props.projection().intervalMs(),
+                    leaderService::isSelfLeader);
         }
     }
 }
