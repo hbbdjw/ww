@@ -92,7 +92,7 @@ check_prereqs() {
         if [ "$HAS_WSL_INTEROP" -eq 0 ] && [ "$IS_WSL" -eq 1 ]; then
             warn "    - 检测到 cmd.exe 不可用，若 protobuf 编译失败请先在 Windows PowerShell 执行："
             warn "      cd F:\\ww\\ww"
-            warn "      .\\mvnw.cmd -f runtime -pl server -am -DskipTests -B clean package"
+            warn "      .\\runtime\\mvnw.cmd -f runtime/server -DskipTests -B clean package"
         fi
     fi
     # 宿主机 PostgreSQL 18 连通性预检（容器经 host.docker.internal 访问同一地址）
@@ -262,21 +262,21 @@ _fallback_or_exit() {
         warn "!!! 将复用已有 jar（可能不是最新代码），时间: $(date -r "$JAR_FILE" '+%Y-%m-%d %H:%M:%S')"
     else
         err "jar 包不存在，无法继续"
-        err "建议先在 Windows 侧（JDK 21）编译: .\\mvnw.cmd -f runtime -pl server -am -DskipTests -B"
+        err "建议先在 Windows 侧（JDK 21）编译: .\\runtime\\mvnw.cmd -f runtime/server -DskipTests -B"
         exit 1
     fi
 }
 
 # 彻底清理 proto 模块 target 目录（WSL+NTFS 文件锁问题）。
-# 每轮编译（WSL mvn / Windows mvnw.cmd 回退）前都必须调用：
+# 每轮编译（WSL mvn / Windows runtime\mvnw.cmd 回退）前都必须调用：
 # 上一轮编译失败残留的半成品/锁文件会毒害下一轮（protobuf 插件
 # 'Unable to clean up temporary proto file directory' / javac 读取失败）。
 _clean_proto_target() {
-    [ -d runtime/proto/target ] || return 0
-    log "清理 proto 模块构建缓存..."
+    [ -d runtime/server/target/generated-sources ] || return 0
+    log "清理 protobuf generated-sources 缓存（原 proto 模块已并入 server）..."
     # 先加权限再删除
-    chmod -R u+w runtime/proto/target 2>/dev/null || true
-    if ! rm -rf runtime/proto/target 2>/dev/null; then
+    chmod -R u+w runtime/server/target/generated-sources 2>/dev/null || true
+    if ! rm -rf runtime/server/target/generated-sources 2>/dev/null; then
         # WSL rm 失败，尝试用 Windows cmd.exe 删除（NTFS 权限问题 Windows 侧处理更可靠）
         if [ "$HAS_WSL_INTEROP" -eq 1 ]; then
             warn "WSL rm 清理失败，使用 Windows cmd.exe 删除 target 目录..."
@@ -288,13 +288,13 @@ _clean_proto_target() {
     # drvfs/9p 句柄释放有延迟：删除后轮询确认，残留则显著警告
     local wait_i
     for wait_i in 1 2 3; do
-        [ -d runtime/proto/target ] || return 0
+        [ -d runtime/server/target/generated-sources ] || return 0
         sleep 1
-        rm -rf runtime/proto/target 2>/dev/null || true
+        rm -rf runtime/server/target/generated-sources 2>/dev/null || true
     done
-    if [ -d runtime/proto/target ]; then
+    if [ -d runtime/server/target/generated-sources ]; then
         warn "!!! proto target 目录仍无法删除（可能被 Windows 进程/Defender 锁定）"
-        warn "!!! 请关闭占用 F:\\ww\\ww 的 IDE/索引器后重试，或手动删除 runtime/proto/target"
+        warn "!!! 请关闭占用 F:\\ww\\ww 的 IDE/索引器后重试，或手动删除 runtime\server\target\generated-sources"
     fi
 }
 
@@ -315,8 +315,8 @@ compile_jar() {
 
     if [ -n "$MVN_CMD" ]; then
         MVN_GOALS="clean package"
-        log "执行: $MVN_CMD -f runtime -pl server -am -DskipTests -B $MVN_GOALS"
-        if $MVN_CMD -f runtime -pl server -am -DskipTests -B $MVN_GOALS; then
+        log "执行: $MVN_CMD -f runtime/server -DskipTests -B $MVN_GOALS"
+        if $MVN_CMD -f runtime/server -DskipTests -B $MVN_GOALS; then
             mvn_ok=1
         elif [ "$IS_WSL" -eq 1 ] && [ "$HAS_WSL_INTEROP" -eq 1 ]; then
             warn "WSL 原生 Maven 编译失败（可能是 protobuf 临时目录锁定问题），自动回退 Windows 侧编译..."
@@ -337,7 +337,7 @@ compile_jar() {
             err ""
             err "  方案2: 先在 Windows PowerShell 中编译 jar："
             err "    cd F:\\ww\\ww"
-            err "    .\\mvnw.cmd -f runtime -pl server -am -DskipTests -B clean package"
+            err "    .\\runtime\\mvnw.cmd -f runtime/server -DskipTests -B clean package"
             err "    然后回到WSL重新执行此脚本"
         fi
         exit 1
@@ -368,12 +368,12 @@ _compile_with_windows_mvn() {
     # 关键：清掉 WSL mvn 失败残留的 proto target（残锁/半成品会让
     # Windows 侧 javac 读取 generated-sources 失败，导致两路编译全挂）
     _clean_proto_target
-    warn "使用 Windows 侧 mvnw.cmd 编译（JAVA_HOME=$win_jdk21）..."
+    warn "使用 Windows 侧 runtime\mvnw.cmd 编译（JAVA_HOME=$win_jdk21）..."
     warn "注意：root 用户下 WSL 互操作可能被禁用，建议使用普通用户执行部署脚本"
-    if cmd.exe /c "set JAVA_HOME=$win_jdk21&& mvnw.cmd -f runtime -pl server -am -DskipTests -B clean package"; then
+    if cmd.exe /c "set JAVA_HOME=$win_jdk21&& runtime\mvnw.cmd -f runtime/server -DskipTests -B clean package"; then
         return 0
     else
-        err "Windows mvnw.cmd 编译也失败了"
+        err "Windows runtime\mvnw.cmd 编译也失败了"
         return 1
     fi
 }
@@ -389,10 +389,10 @@ build_jar() {
         warn "!!! 未找到 Maven，将复用已有 jar（可能不是最新代码）!!!"
         warn "!!! jar 时间: $(date -r "$JAR_FILE" '+%Y-%m-%d %H:%M:%S')"
         warn "!!! 如需确保最新代码，请先在 Windows 执行:"
-        warn "!!!   .\\mvnw.cmd -f runtime -pl server -am -DskipTests -B"
+        warn "!!!   .\\runtime\\mvnw.cmd -f runtime/server -DskipTests -B"
     else
         err "jar 包不存在，且当前环境无法执行 Maven"
-        err "请先在 Windows 执行: .\\mvnw.cmd -f runtime -pl server -am -DskipTests -B"
+        err "请先在 Windows 执行: .\\runtime\\mvnw.cmd -f runtime/server -DskipTests -B"
         exit 1
     fi
 }

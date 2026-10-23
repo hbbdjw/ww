@@ -5,15 +5,59 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>com.ww</groupId>
-        <artifactId>runtime-parent</artifactId>
-        <version>1.0-SNAPSHOT</version>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.0.7</version>
+        <relativePath/>
     </parent>
 
+    <groupId>com.ww</groupId>
     <artifactId>runtime-server</artifactId>
+    <version>1.0-SNAPSHOT</version>
     <name>runtime-server</name>
-    <description>distributed-runtime 单模块工程：原 12 个 Maven 模块（common/proto/cluster/capability/
-        placement/scheduler/migration/ops/data/consensus/server）合并而来，包结构 com.ww.runtime.* 不变</description>
+    <description>distributed-runtime 顶层单模块工程（2026-10 由 12 个 Maven 模块合并而来，
+        包结构 com.ww.runtime.* 不变；仓库根目录不再作为 Maven 工程）</description>
+
+    <properties>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <grpc.version>1.62.2</grpc.version>
+        <protobuf.version>3.25.5</protobuf.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.grpc</groupId>
+                <artifactId>grpc-bom</artifactId>
+                <version>${grpc.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Netty 统一钉版：grpc-netty 1.62.x 需要 Netty 4.1.x；Spring Boot 4 BOM
+                 管理的 4.2.x 会破坏 HTTP/2 流式传输（HPACK 解码错误/巨型消息），
+                 本声明位于继承的 Boot 依赖管理之后以覆盖之。 -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>4.1.100.Final</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Apache Ratis（嵌入式 Raft）：ratis-grpc 的 gRPC/Netty/protobuf 经
+                 ratis-thirdparty-misc shaded 重定位（org.apache.ratis.thirdparty.*），
+                 与上方钉版互不干扰。 -->
+            <dependency>
+                <groupId>org.apache.ratis</groupId>
+                <artifactId>ratis-bom</artifactId>
+                <version>3.2.2</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <!-- gRPC / Protobuf（原 runtime-proto；版本由根 pom grpc-bom + protobuf.version 管理） -->

@@ -248,7 +248,7 @@ find_win_mvn() {
     for m in "/d/maven/apache-maven-3.9.0/bin/mvn.cmd" "/d/maven/apache-maven-3.3.9/bin/mvn.cmd"; do
         [ -f "$m" ] && { to_win_path "$m"; return 0; }
     done
-    [ -f "mvnw.cmd" ] && { echo "mvnw.cmd"; return 0; }
+    [ -f "runtime/mvnw.cmd" ] && { echo "runtime\mvnw.cmd"; return 0; }
     return 1
 }
 
@@ -317,7 +317,7 @@ build_jar() {
     {
         echo '@echo off'
         echo "set \"JAVA_HOME=$jdk\""
-        echo "call \"$mvn\" -f runtime -pl server -am -DskipTests -B clean package"
+        echo "call \"$mvn\" -f runtime/server -DskipTests -B clean package"
         echo 'exit /b %ERRORLEVEL%'
     } > "$bat"
     win_bat=$(to_win_path "$bat")

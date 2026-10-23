@@ -6,7 +6,7 @@
 # 前置条件:
 #   - WSL 中 PostgreSQL 18 已启动（Windows 经 localhost:5432 访问）
 #   - docker-compose 的 node1-4 已启动（RUNTIME_NODE_HOST 为 WSL eth0 IP）
-#   - 已编译 jar: .\mvnw.cmd -f runtime -pl server -am -DskipTests -B clean package
+#   - 已编译 jar: .\runtime\mvnw.cmd -f runtime/server -DskipTests -B clean package
 #
 # 注意: WSL 重启后两侧 IP 都可能变化——
 #   - 容器侧: 用 `wsl hostname -I` 取新 IP，更新 docker-compose.yml 并重建容器
@@ -81,7 +81,7 @@ $env:RUNTIME_CAPABILITIES_STORAGE_DRIVES = ((1..4 | ForEach-Object { Join-Path $
 # ---- jar ----
 $jar = Join-Path $scriptDir 'server\target\runtime-server-1.0-SNAPSHOT.jar'
 if (-not (Test-Path $jar)) {
-    Write-Error "jar 不存在: $jar`n请先编译: .\mvnw.cmd -f runtime -pl server -am -DskipTests -B clean package"
+    Write-Error "jar 不存在: $jar`n请先编译: .\runtime\mvnw.cmd -f runtime/server -DskipTests -B clean package"
     exit 1
 }
 
