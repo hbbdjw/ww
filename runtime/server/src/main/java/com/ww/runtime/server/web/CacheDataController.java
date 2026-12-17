@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ww.runtime.common.RuntimeFrameworkException;
 import com.ww.runtime.common.StaleEpochException;
 import com.ww.runtime.data.cache.CacheCapability;
+import com.ww.runtime.data.cache.CacheCommandRequest;
 import com.ww.runtime.data.cache.CacheGateway;
 
 import tools.jackson.databind.ObjectMapper;
@@ -43,8 +44,11 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/cache")
 public class CacheDataController {
 
-    /** 管理面列举/子树删除的单次上限（防御大前缀拖死管理面）。 */
+    /** 管理面列举单次上限；子树删除以此为批大小循环处理，不再限制前缀总 key 数。 */
     private static final int MAX_KEYS_LIMIT = 10_000;
+
+    /** 子树删除安全轮次上限（防御持续并发写入导致请求永不返回；10000 × 1 万 = 1 亿 key）。 */
+    private static final int MAX_DELETE_ROUNDS = 10_000;
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -64,7 +68,9 @@ public class CacheDataController {
         int capped = Math.max(1, Math.min(limit, MAX_KEYS_LIMIT));
         String p = prefix == null || prefix.isEmpty() ? null : prefix;
         List<CacheCapability.CacheKeyEntry> entries = cache.listKeys(p, capped);
-        long total = cache.countKeys(p);
+        // listKeys 返回全集群按字典序的前 capped 条；未装满说明各节点都未截断，
+        // entries 即完整结果集，total 直接取长度，省掉同请求内第二次 O(N) fan-out 计数。
+        long total = entries.size() < capped ? entries.size() : cache.countKeys(p);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("total", total);
         body.put("keys", entries.stream().map(e -> Map.of(
@@ -76,32 +82,60 @@ public class CacheDataController {
     }
 
     /**
-     * 子树删除：删除匹配前缀的全部 key（fan-out 列举后经网关<b>并行</b>路由删除，C28）。
-     * 前缀下 key 超过上限时返回 400 要求细化前缀；个别 key 删除失败计数不回滚。
+     * 子树删除：按批列举 + 经网关<b>并行</b>路由删除，循环直到前缀下无 key。
+     * 不再因前缀下 key 超过 10000 而拒绝；个别 key 删除失败计数不回滚。
+     * 本轮无任何删除进展时提前结束（如分区冻结/持续失败），由调用方重试收敛。
      * 注：列举与删除之间存在并发写窗口（TOCTOU），新写入的 key 不在本轮删除集，
-     * 由调用方重试或细化前缀收敛。
+     * 由调用方重试；达到安全轮次上限时 {@code truncated=true}。
      */
     @DeleteMapping("/keys")
     public ResponseEntity<Object> deleteByPrefix(@RequestParam(value = "prefix") String prefix) {
         if (prefix == null || prefix.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "prefix must not be empty"));
         }
-        long total = cache.countKeys(prefix);
-        if (total > MAX_KEYS_LIMIT) {
-            return ResponseEntity.badRequest().body(Map.of(
-                    "message", "前缀下 key 超过 " + MAX_KEYS_LIMIT + "，请细化前缀"));
+        long deleted = 0L;
+        long failed = 0L;
+        int rounds = 0;
+        while (rounds < MAX_DELETE_ROUNDS) {
+            List<CacheCapability.CacheKeyEntry> entries = cache.listKeys(prefix, MAX_KEYS_LIMIT);
+            if (entries.isEmpty()) {
+                break;
+            }
+            rounds++;
+            long[] result = cache.deleteKeys(entries.stream()
+                    .map(CacheCapability.CacheKeyEntry::key).toList());
+            deleted += result[0];
+            failed += result[1];
+            if (result[0] == 0L) {
+                // 本轮没有任何 key 删除成功：继续循环只会重复命中同一批失败 key
+                break;
+            }
         }
-        List<CacheCapability.CacheKeyEntry> entries = cache.listKeys(prefix, MAX_KEYS_LIMIT);
-        long[] result = cache.deleteKeys(entries.stream()
-                .map(CacheCapability.CacheKeyEntry::key).toList());
-        return ResponseEntity.ok(Map.of("deleted", result[0], "failed", result[1]));
+        boolean truncated = rounds >= MAX_DELETE_ROUNDS && !cache.listKeys(prefix, 1).isEmpty();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("deleted", deleted);
+        body.put("failed", failed);
+        body.put("truncated", truncated);
+        return ResponseEntity.ok(body);
     }
 
-    /** 读取（不做 fencing）：响应含 type 字段（Map/List → json，其余 → text）。 */
+    /**
+     * 读取（不做 fencing）：响应含 type 字段（Map/List → json，其余 → text）。
+     * BUG-009：主 store 无值但 key 是 Stream 时返回 200 + type=stream + value=null，
+     * 与 EXISTS/TYPE 一致，不再与「key 不存在」的 404 混淆。
+     */
     @GetMapping("/{key}")
     public ResponseEntity<Object> get(@PathVariable("key") String key) {
         Object value = cache.get(key);
         if (value == null) {
+            Object type = cache.executeCommand(CacheCommandRequest.of("TYPE", key));
+            if ("stream".equals(type)) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("key", key);
+                body.put("value", null);
+                body.put("type", "stream");
+                return ResponseEntity.ok(body);
+            }
             return ResponseEntity.notFound().build();
         }
         Map<String, Object> body = new LinkedHashMap<>();

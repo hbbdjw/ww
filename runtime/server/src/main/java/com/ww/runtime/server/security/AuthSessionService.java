@@ -1,5 +1,6 @@
 package com.ww.runtime.server.security;
 
+import com.ww.runtime.common.RuntimeFrameworkException;
 import com.ww.runtime.server.RuntimeProperties;
 
 import org.slf4j.Logger;
@@ -51,13 +52,27 @@ public final class AuthSessionService {
         this.permTtlMillis = props.security().permissionCacheMinutes() * 60_000L;
     }
 
-    /** 登录成功后创建会话，返回不透明 token。 */
+    /**
+     * 登录成功后创建会话，返回不透明 token。
+     *
+     * <p>BUG-015 补充：会话 key 落在暂不可用的 CACHE 分区时，换随机 token（即换分区）
+     * 最多重试 3 次，避免节点宕机时约 1/4 概率登录失败。已有会话落在死节点上仍需重新登录。</p>
+     */
     public String createSession(SessionInfo session) {
-        byte[] raw = new byte[32];
-        RANDOM.nextBytes(raw);
-        String token = TOKEN_ENCODER.encodeToString(raw);
-        writeSession(token, session);
-        return token;
+        RuntimeFrameworkException last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            byte[] raw = new byte[32];
+            RANDOM.nextBytes(raw);
+            String token = TOKEN_ENCODER.encodeToString(raw);
+            try {
+                writeSession(token, session);
+                return token;
+            } catch (RuntimeFrameworkException e) {
+                last = e;
+                LOG.warn("session write failed (attempt {}): {}", attempt + 1, e.getMessage());
+            }
+        }
+        throw last;
     }
 
     /** 按 token 解析会话，不存在或已过期返回 empty。 */
@@ -65,7 +80,13 @@ public final class AuthSessionService {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
-        Object value = cache.get(SESSION_PREFIX + token);
+        Object value;
+        try {
+            value = cache.get(SESSION_PREFIX + token);
+        } catch (RuntimeException e) {
+            // 传输层失败（属主不可达/gRPC 取消/超时）≠ 会话不存在：向上抛出由过滤器映射 503
+            throw new AuthBackendUnavailableException("session lookup unavailable", e);
+        }
         if (!(value instanceof Map<?, ?> map)) {
             return Optional.empty();
         }
@@ -78,9 +99,19 @@ public final class AuthSessionService {
         }
     }
 
-    /** 滑动续期：重写会话并刷新 TTL。 */
+    /**
+     * 滑动续期：重写会话并刷新 TTL。
+     *
+     * <p>续期是<b>尽力而为</b>的旁路动作：失败（属主抖动、gRPC 取消）不能让当前请求
+     * 变成未认证——旧会话仍在缓存中且尚未过期，本次请求继续放行，下次访问再续期。
+     * 只有真正读不到会话时才影响鉴权结果。</p>
+     */
     public void touch(String token, SessionInfo session) {
-        writeSession(token, session);
+        try {
+            writeSession(token, session);
+        } catch (RuntimeException e) {
+            LOG.warn("session touch failed (ignored): {}", e.getMessage());
+        }
     }
 
     /** 登出：立即删除会话。 */
@@ -90,23 +121,41 @@ public final class AuthSessionService {
         }
     }
 
-    /** 加载用户权限：优先权限缓存，未命中则从数据库加载并回填。 */
+    /**
+     * 加载用户权限：优先权限缓存，未命中则从数据库加载并回填。
+     *
+     * <p>权限缓存的读/写失败一律降级为直接查库：缓存只是加速层，不该让鉴权整体失败
+     * （否则一次属主抖动就会让所有请求 401）。</p>
+     */
     public RbacStore.UserPermissions permissions(long userId) {
         String key = PERM_PREFIX + userId;
-        Object cached = cache.get(key);
+        Object cached = null;
+        try {
+            cached = cache.get(key);
+        } catch (RuntimeException e) {
+            LOG.warn("permission cache unavailable, fallback to store: {}", e.getMessage());
+        }
         if (cached instanceof Map<?, ?> map) {
             try {
                 return RbacStore.UserPermissions.fromMap(map);
             } catch (RuntimeException e) {
                 LOG.warn("corrupt permission cache discarded for user {}: {}", userId, e.getMessage());
-                cache.remove(key);
+                try {
+                    cache.remove(key);
+                } catch (RuntimeException ignored) {
+                    // 缓存不可用时忽略清理失败
+                }
             }
         }
         RbacStore.UserPermissions loaded = store.loadPermissions(userId);
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("roleKeys", loaded.roleKeys());
         value.put("perms", loaded.perms());
-        cache.put(key, value, permTtlMillis);
+        try {
+            cache.put(key, value, permTtlMillis);
+        } catch (RuntimeException e) {
+            LOG.warn("permission cache backfill failed for user {}: {}", userId, e.getMessage());
+        }
         return loaded;
     }
 

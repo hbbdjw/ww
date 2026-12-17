@@ -3,11 +3,14 @@ package com.ww.runtime.server.lb;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -30,6 +33,10 @@ class LbEchoSecurityIntegrationTest {
     @Autowired
     private WebApplicationContext context;
 
+    @Autowired
+    @Qualifier("lbProxyFilterRegistration")
+    private FilterRegistrationBean<LbProxyFilter> lbFilterRegistration;
+
     private MockMvc mvc;
 
     @BeforeEach
@@ -46,5 +53,11 @@ class LbEchoSecurityIntegrationTest {
                 .andExpect(jsonPath("$.nodeId").value("node-it"))
                 .andExpect(jsonPath("$.forwarded").value(false))
                 .andExpect(jsonPath("$.timestampMillis").isNumber());
+    }
+
+    @Test
+    void lbProxyFilterRunsBeforeSpringSecurity() {
+        // 入口只代理；鉴权交给后端。若 LB 在 Security 之后，代理请求会先在入口被 401
+        assertThat(lbFilterRegistration.getOrder()).isLessThan(-100);
     }
 }

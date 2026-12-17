@@ -27,6 +27,8 @@ export interface CacheValueInfo {
 export interface CachePrefixDeleteResult {
   deleted: number
   failed: number
+  /** 达到安全轮次上限仍有剩余 key（并发写入/持续失败），需要重试 */
+  truncated?: boolean
 }
 
 /** 节点信息（来自 /rt/nodes） */
@@ -74,7 +76,8 @@ export async function deleteCacheKeyApi(key: string) {
 
 /** 子树删除：删除匹配前缀的全部 key */
 export async function deleteCachePrefixApi(prefix: string): Promise<CachePrefixDeleteResult> {
-  return del<CachePrefixDeleteResult>('/cache/keys', { prefix })
+  // 大树删除改为服务端分批循环，耗时可能超过默认 30s，这里放宽到 30 分钟
+  return del<CachePrefixDeleteResult>('/cache/keys', { prefix }, { timeout: 30 * 60 * 1000 })
 }
 
 export const TTL_NEVER_EXPIRES = 0

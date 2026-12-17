@@ -11,9 +11,11 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.ww.runtime.common.RuntimeFrameworkException;
@@ -44,6 +46,21 @@ public class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> unreadable(HttpMessageNotReadableException e) {
         return badRequest("请求体格式不合法，请检查 JSON 内容");
+    }
+
+    /**
+     * 必填查询参数缺失 → 400（BUG-010/012）。
+     * 旧实现无此映射，@RequestParam 必填缺失时落到通用 500。
+     */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Map<String, Object>> missingParam(MissingServletRequestParameterException e) {
+        return badRequest("缺少必填参数: " + e.getParameterName());
+    }
+
+    /** 查询参数类型不匹配 → 400。 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> paramTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return badRequest("参数类型不合法: " + e.getName());
     }
 
     @ExceptionHandler(BadCredentialsException.class)

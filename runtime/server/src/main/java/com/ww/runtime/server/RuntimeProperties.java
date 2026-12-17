@@ -261,7 +261,7 @@ public record RuntimeProperties(
             @DefaultValue("2000") long storageSemiSyncTimeoutMs,
             /** P0-1 半同步超时策略（默认 false=降级应答+at-risk 观测；true=fail-closed 抛 503）。 */
             @DefaultValue("false") boolean storageSemiSyncFailClosed,
-            /** CACHE key 数上限（LRU 驱逐）；&lt;=0 走引擎默认 10 万。 */
+            /** CACHE key 数上限（LRU 驱逐）；&gt;0 生效，&lt;=0 表示不做 key 数淘汰（仅受字节水位约束）。 */
             @DefaultValue("100000") int cacheMaxSize,
             /** CACHE 近似字节水位上限；&lt;=0 不启用（默认，不改变现网行为）。 */
             @DefaultValue("0") long cacheMaxMemoryBytes,
@@ -277,10 +277,8 @@ public record RuntimeProperties(
                 throw new IllegalArgumentException("runtime.capabilities.cache-replication-factor"
                         + " must be > 0, got " + cacheReplicationFactor);
             }
-            if (cacheMaxSize < 0) {
-                throw new IllegalArgumentException("runtime.capabilities.cache-max-size must be >= 0, got "
-                        + cacheMaxSize);
-            }
+            // cacheMaxSize 不再做 >=0 校验：<=0 是「不限制 key 数」的合法取值，
+            // 旧校验会把「想关掉容量上限」的配置直接挡在启动阶段。
             if (cacheMaxMemoryBytes < 0) {
                 throw new IllegalArgumentException("runtime.capabilities.cache-max-memory-bytes must be >= 0, got "
                         + cacheMaxMemoryBytes);

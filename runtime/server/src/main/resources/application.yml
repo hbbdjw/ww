@@ -137,7 +137,7 @@ runtime:
     cache-data-dir: ${RUNTIME_CAPABILITIES_CACHE_DATA_DIR:./data/cache}
     # CACHE 专属副本数（默认 1：cache 无复制器，>1 会产生幽灵副本，故障提升即静默丢数据）
     cache-replication-factor: ${RUNTIME_CAPABILITIES_CACHE_REPLICATION_FACTOR:1}
-    # CACHE 内存治理：key 数上限 / 近似字节水位（0=不启用字节维度淘汰）
+    # CACHE 内存治理：key 数上限（<=0 = 不做 key 数淘汰）/ 近似字节水位（0=不启用字节维度淘汰）
     cache-max-size: ${RUNTIME_CAPABILITIES_CACHE_MAX_SIZE:100000}
     cache-max-memory-bytes: ${RUNTIME_CAPABILITIES_CACHE_MAX_MEMORY_BYTES:0}
     # CACHE Stream 子系统上限（0=不限；默认给出生产可用的安全水位）

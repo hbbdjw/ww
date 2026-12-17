@@ -185,6 +185,19 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
             return;
         }
         LOG.info("runtime-server bootstrapping: nodeId={}, store={}", self, props.store());
+        // 启动序列任一步失败都必须回滚：否则节点已注册 ACTIVE、gRPC 已监听、心跳线程已跑，
+        // 但进程被判定启动失败，留下「半启动僵尸节点」（旧实现 running 直到最后才置 true，
+        // stop() 又因 !running 直接返回，完全没有清理路径）。
+        try {
+            doStart();
+        } catch (RuntimeException | Error e) {
+            abortStartup(e);
+            throw e;
+        }
+    }
+
+    /** 启动主体：从 bootstrapStore 到 running=true；异常统一交给 {@link #start()} 回滚。 */
+    private void doStart() {
 
         // (1) 自检 + DDL bootstrap（jdbc 模式；异常快速失败）
         bootstrapStore();
@@ -290,6 +303,36 @@ public final class RuntimeBootstrapper implements SmartLifecycle {
         running = true;
         LOG.info("runtime-server started: nodeId={}, grpcPort={}, leader={} (first probe)", self,
                 nodeRuntime.grpcPort(), leader);
+    }
+
+    /**
+     * 启动失败回滚：逆序停止所有可能已初始化的资源。
+     * <p>依赖各组件自身 stop()/close()/shutdown() 的幂等性；单步失败只告警、不掩盖原始启动异常，
+     * 也不中断后续清理。</p>
+     */
+    private void abortStartup(Throwable cause) {
+        LOG.error("runtime-server bootstrap failed, rolling back partial startup: nodeId={}", self, cause);
+        running = false;
+        rollbackQuietly("lbRefresher", lbRefresher::stop);
+        rollbackQuietly("monitorSampler", monitorSampler::stop);
+        rollbackQuietly("reconcileLoop", reconcileLoop::stop);
+        rollbackQuietly("storageReplicator", storageReplicator::stop);
+        rollbackQuietly("storageGrpcServer", storageGrpcServer::close);
+        rollbackQuietly("storageGrpcClient", storageGrpcClient::close);
+        rollbackQuietly("cacheGrpcServer", cacheGrpcServer::close);
+        rollbackQuietly("cacheGrpcClient", cacheGrpcClient::close);
+        rollbackQuietly("routingPartitionAdapter", routingPartitionAdapter::close);
+        rollbackQuietly("grpcCommandChannel", grpcCommandChannel::close);
+        rollbackQuietly("membershipService", membershipService::stop);
+        rollbackQuietly("nodeRuntime", nodeRuntime::shutdown);
+    }
+
+    private static void rollbackQuietly(String step, Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException e) {
+            LOG.warn("startup rollback step {} failed: {}", step, e.toString());
+        }
     }
 
     @Override

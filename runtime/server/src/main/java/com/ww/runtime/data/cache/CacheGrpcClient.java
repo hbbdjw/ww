@@ -2,6 +2,7 @@ package com.ww.runtime.data.cache;
 
 import com.google.protobuf.ByteString;
 import com.ww.runtime.common.NodeId;
+import com.ww.runtime.common.RuntimeFrameworkException;
 import com.ww.runtime.data.GatewayErrors;
 import com.ww.runtime.data.cache.engine.Codec;
 import com.ww.runtime.proto.CacheCommandAckP;
@@ -157,7 +158,7 @@ public final class CacheGrpcClient {
                 CacheKeyEntryP entry = stream.next();
                 result.add(new CacheCapability.CacheKeyEntry(entry.getKey(), entry.getTtlMillis()));
             }
-        } catch (StatusRuntimeException | IllegalArgumentException e) {
+        } catch (StatusRuntimeException | IllegalArgumentException | RuntimeFrameworkException e) {
             LOG.warn("listKeys failed on {} prefix={}: {}", node, prefix, e.getMessage());
         }
         return result;
@@ -173,7 +174,7 @@ public final class CacheGrpcClient {
                     .setPrefix(prefix == null ? "" : prefix)
                     .build());
             return ack.getCount();
-        } catch (StatusRuntimeException | IllegalArgumentException e) {
+        } catch (StatusRuntimeException | IllegalArgumentException | RuntimeFrameworkException e) {
             LOG.warn("countKeys failed on {} prefix={}: {}", node, prefix, e.getMessage());
             return 0L;
         }
@@ -222,7 +223,10 @@ public final class CacheGrpcClient {
 
     private ManagedChannel channelFor(NodeId node) {
         CachePeerDirectory.PeerEndpoint endpoint = directory.endpoint(node)
-                .orElseThrow(() -> new IllegalArgumentException("no cache endpoint for node " + node));
+                // BUG-015：属主宕机/目录收敛期无端点属依赖不可用，应映射 503 且不暴露内部 nodeId
+                // （旧实现抛 IllegalArgumentException 带 nodeId，被全局处理器当 400）
+                .orElseThrow(() -> new RuntimeFrameworkException(
+                        "cache owner temporarily unavailable"));
         return channels.computeIfAbsent(endpoint.target(),
                 key -> ManagedChannelBuilder.forTarget(key)
                         .usePlaintext()

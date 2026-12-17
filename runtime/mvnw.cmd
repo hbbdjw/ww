@@ -41,7 +41,7 @@
 @SET MVNW_USERNAME=
 @SET MVNW_PASSWORD=
 @REM Use JDK 21 for this project
-@SET "JAVA_HOME=C:\Users\13472\.jdks\azul-21.0.8"
+@SET "JAVA_HOME=D:\jdks\corretto-21.0.8"
 @IF NOT "%__MVNW_CMD__%"=="" ("%__MVNW_CMD__%" %*)
 @echo Cannot start maven from wrapper >&2 && exit /b 1
 @GOTO :EOF

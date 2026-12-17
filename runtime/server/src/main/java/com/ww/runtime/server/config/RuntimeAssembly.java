@@ -1,7 +1,9 @@
 package com.ww.runtime.server.config;
 
 import java.io.File;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import javax.sql.DataSource;
@@ -115,18 +117,59 @@ public class RuntimeAssembly {
 
     /**
      * S19：gRPC 服务端有界执行器——默认 cached 线程池无界，控制面钩子（能力 start/stop）
-     * 卡死会拖出线程膨胀；命名有界池（8 核心/64 上限/队列 1024），拒绝由 grpc 回压。
+     * 卡死会拖出线程膨胀；命名有界池（64 线程 + 有界队列）。
+     *
+     * <p>BUG-013 阶段一先用 {@code LinkedBlockingQueue(1024)} + 8/64：队列未满不会扩容，
+     * 实际并发恒为 8，跨节点阻塞读即可占满属主 gRPC 面。改为 {@code SynchronousQueue}
+     * 后 64 上限确实生效，但 JMeter 2000 QPS 压测暴露出新问题——{@code SynchronousQueue.offer}
+     * 是「必须已有空闲线程在 poll 上等待」的非阻塞握手，线程刚交完任务/正在退出/刚创建的空档
+     * 会 offer 失败，进而走到 {@code AbortPolicy} 拒绝；拒绝在 gRPC 侧表现为
+     * {@code RejectedExecutionException} → 服务端回 RST_STREAM(INTERNAL_ERROR)，调用方看到
+     * 503 / 30s deadline 超时（实测 274k 请求里 30 次）。</p>
+     *
+     * <p>最终配置：<b>core = max = 64 + 有界队列(2048)</b>。线程池始终有 64 个工作线程
+     * （不再依赖「offer 恰好命中等待者」），队列只吸收瞬时突发；由于阻塞读已由阶段二
+     * 挪到独立池，这里的任务都是亚毫秒级命令，2048 深度足以吸收任何正常突发，
+     * 只有真正持续过载才会出现拒绝。</p>
      */
     @Bean(name = "grpcServerExecutor", destroyMethod = "shutdown")
     java.util.concurrent.ThreadPoolExecutor grpcServerExecutor() {
         java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(
-                8, 64, 60L, java.util.concurrent.TimeUnit.SECONDS,
-                new java.util.concurrent.LinkedBlockingQueue<>(1024),
+                64, 64, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(2048),
                 r -> {
                     Thread t = new Thread(r, "grpc-server-worker");
                     t.setDaemon(true);
                     return t;
                 });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
+    /**
+     * BUG-013 阶段二：阻塞命令（XREAD/XREADGROUP 带 BLOCK）专用执行器。
+     *
+     * <p>gRPC 服务线程池（8/64）同时承载控制面钩子与数据面命令，阻塞读一旦挂在上面，
+     * 少量并发就能把属主节点的控制面饿死（阶段一只能靠扩容兜底）。这里把阻塞命令整体
+     * 转到独立池：gRPC 线程派发后立即归还，响应由本池线程异步写回。</p>
+     *
+     * <p>容量：{@code StreamStore} 的 BLOCKING_PERMITS(32) 已限制单节点并发阻塞读上限，
+     * 超过的请求会降级为非阻塞，因此 <b>core = max = 32</b> 正好对齐许可数；队列(1024) 只做
+     * 瞬时缓冲，队列里的任务拿到许可失败会立刻降级返回，不会长时间占线程。
+     * 不用 {@code SynchronousQueue}：其 offer 握手失败会触发 CallerRuns，等于把阻塞读又丢回
+     * gRPC 线程，阶段二白做。</p>
+     */
+    @Bean(name = "cacheBlockingCommandExecutor", destroyMethod = "shutdown")
+    java.util.concurrent.ThreadPoolExecutor cacheBlockingCommandExecutor() {
+        java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(
+                32, 32, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(1024),
+                r -> {
+                    Thread t = new Thread(r, "cache-blocking-read");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
         pool.allowCoreThreadTimeOut(true);
         return pool;
     }
@@ -519,7 +562,8 @@ public class RuntimeAssembly {
     /** 缓存对等节点目录端口适配：本地目录快照 → gRPC 数据面端点（热路径不查库）。 */
     @Bean
     com.ww.runtime.data.cache.CachePeerDirectory cachePeerDirectory(
-            CachedClusterDirectory directory) {
+            CachedClusterDirectory directory,
+            com.ww.runtime.cluster.NodeRegistry nodeRegistry) {
         return new com.ww.runtime.data.cache.CachePeerDirectory() {
             @Override
             public java.util.Optional<PeerEndpoint> endpoint(NodeId node) {
@@ -536,6 +580,20 @@ public class RuntimeAssembly {
             public List<NodeId> servingPeers() {
                 return directory.servingPeers(CapabilityType.CACHE);
             }
+
+            /**
+             * BUG-016：注册表中存在、CACHE desired=ACTIVE、但当前不在 serving 集合的节点
+             * （宕机或目录未收敛）。DEAD 墓碑但 desired 仍 ACTIVE 的节点也计入，
+             * 让 /cache/stats 可感知缺失。
+             */
+            @Override
+            public List<NodeId> missingNodes() {
+                Set<NodeId> serving = new java.util.HashSet<>(directory.servingPeers(CapabilityType.CACHE));
+                return nodeRegistry.listAll().stream()
+                        .map(info -> info.id())
+                        .filter(id -> !serving.contains(id))
+                        .toList();
+            }
         };
     }
 
@@ -546,10 +604,13 @@ public class RuntimeAssembly {
         return new com.ww.runtime.data.cache.CacheGrpcClient(directory);
     }
 
-    /** 缓存 gRPC 服务端：ForwardPut/Get/Delete（属主端 fencing 生效）。 */
+    /** 缓存 gRPC 服务端：ForwardPut/Get/Delete（属主端 fencing 生效）；阻塞命令走独立池。 */
     @Bean
-    com.ww.runtime.data.cache.CacheGrpcServer cacheGrpcServer(CacheCapability capability) {
-        return new com.ww.runtime.data.cache.CacheGrpcServer(capability);
+    com.ww.runtime.data.cache.CacheGrpcServer cacheGrpcServer(
+            CacheCapability capability,
+            @org.springframework.beans.factory.annotation.Qualifier("cacheBlockingCommandExecutor")
+            java.util.concurrent.ThreadPoolExecutor cacheBlockingCommandExecutor) {
+        return new com.ww.runtime.data.cache.CacheGrpcServer(capability, cacheBlockingCommandExecutor);
     }
 
     /** CACHE 网关：REST 层按 placement 自动路由（本地/转发），fan-out 列举/计数，客户端无需感知拓扑。 */

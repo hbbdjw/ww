@@ -1,0 +1,1075 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="ww cache 海量数据+节点迁移缺失测试">
+      <stringProp name="TestPlan.comments">海量数据维度：MySQL(tb_inf_report) id/card_code → key=report:{id} value=card_code。先全量/限量写入，随机读校验值一致；随后退役一个节点（/rt/nodes/{id}/decommission，触发分区迁移），再对全部已写 key 做全量读校验（默认 full，可改 sample）确认无缺失。节点退役后保持 DISABLED，重跑前需重新启用其 CACHE desired。</stringProp>
+      <boolProp name="TestPlan.serialize_threadgroups">true</boolProp>
+      <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+        <collectionProp name="Arguments.arguments">
+          <elementProp name="HOST" elementType="Argument">
+            <stringProp name="Argument.name">HOST</stringProp>
+            <stringProp name="Argument.value">${__P(host,192.168.137.50)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="USERNAME" elementType="Argument">
+            <stringProp name="Argument.name">USERNAME</stringProp>
+            <stringProp name="Argument.value">admin</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="PASSWORD" elementType="Argument">
+            <stringProp name="Argument.name">PASSWORD</stringProp>
+            <stringProp name="Argument.value">admin123</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MYSQL_URL" elementType="Argument">
+            <stringProp name="Argument.name">MYSQL_URL</stringProp>
+            <stringProp name="Argument.value">jdbc:mysql://127.0.0.1:3308/qmjk_tb?useSSL=false&amp;allowPublicKeyRetrieval=true&amp;characterEncoding=utf8&amp;serverTimezone=Asia/Shanghai</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MYSQL_USER" elementType="Argument">
+            <stringProp name="Argument.name">MYSQL_USER</stringProp>
+            <stringProp name="Argument.value">root</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MYSQL_PASSWORD" elementType="Argument">
+            <stringProp name="Argument.name">MYSQL_PASSWORD</stringProp>
+            <stringProp name="Argument.value">123456</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DB_TABLE" elementType="Argument">
+            <stringProp name="Argument.name">DB_TABLE</stringProp>
+            <stringProp name="Argument.value">tb_inf_report</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DATASET_FILE" elementType="Argument">
+            <stringProp name="Argument.name">DATASET_FILE</stringProp>
+            <stringProp name="Argument.value">cache-report-dataset.tsv</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DATASET_MAX_ROWS" elementType="Argument">
+            <stringProp name="Argument.name">DATASET_MAX_ROWS</stringProp>
+            <stringProp name="Argument.value">0</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="KEY_PREFIX" elementType="Argument">
+            <stringProp name="Argument.name">KEY_PREFIX</stringProp>
+            <stringProp name="Argument.value">report:</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HEALTH_WAIT_SEC" elementType="Argument">
+            <stringProp name="Argument.name">HEALTH_WAIT_SEC</stringProp>
+            <stringProp name="Argument.value">120</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="NODE_PORTS" elementType="Argument">
+            <stringProp name="Argument.name">NODE_PORTS</stringProp>
+            <stringProp name="Argument.value">8091</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="VICTIM_NODE_ID" elementType="Argument">
+            <stringProp name="Argument.name">VICTIM_NODE_ID</stringProp>
+            <stringProp name="Argument.value">node-3</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="VICTIM_PORT" elementType="Argument">
+            <stringProp name="Argument.name">VICTIM_PORT</stringProp>
+            <stringProp name="Argument.value">8093</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MASS_ROWS" elementType="Argument">
+            <stringProp name="Argument.name">MASS_ROWS</stringProp>
+            <stringProp name="Argument.value">${__P(mass.rows,0)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MASS_WRITE_THREADS" elementType="Argument">
+            <stringProp name="Argument.name">MASS_WRITE_THREADS</stringProp>
+            <stringProp name="Argument.value">${__P(mass.write.threads,16)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MASS_READ_THREADS" elementType="Argument">
+            <stringProp name="Argument.name">MASS_READ_THREADS</stringProp>
+            <stringProp name="Argument.value">${__P(mass.read.threads,8)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="MASS_READ_SAMPLES" elementType="Argument">
+            <stringProp name="Argument.name">MASS_READ_SAMPLES</stringProp>
+            <stringProp name="Argument.value">${__P(mass.read.samples,10000)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="POST_VERIFY_MODE" elementType="Argument">
+            <stringProp name="Argument.name">POST_VERIFY_MODE</stringProp>
+            <stringProp name="Argument.value">${__P(post.verify.mode,full)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="POST_VERIFY_SAMPLES" elementType="Argument">
+            <stringProp name="Argument.name">POST_VERIFY_SAMPLES</stringProp>
+            <stringProp name="Argument.value">${__P(post.verify.samples,10000)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="POST_VERIFY_THREADS" elementType="Argument">
+            <stringProp name="Argument.name">POST_VERIFY_THREADS</stringProp>
+            <stringProp name="Argument.value">${__P(post.verify.threads,16)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="VICTIM_STOP_CMD" elementType="Argument">
+            <stringProp name="Argument.name">VICTIM_STOP_CMD</stringProp>
+            <stringProp name="Argument.value"></stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DRAIN_TIMEOUT_SEC" elementType="Argument">
+            <stringProp name="Argument.name">DRAIN_TIMEOUT_SEC</stringProp>
+            <stringProp name="Argument.value">3600</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="DRAIN_POLL_MS" elementType="Argument">
+            <stringProp name="Argument.name">DRAIN_POLL_MS</stringProp>
+            <stringProp name="Argument.value">3000</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="REQUIRE_MIN_NODES" elementType="Argument">
+            <stringProp name="Argument.name">REQUIRE_MIN_NODES</stringProp>
+            <stringProp name="Argument.value">2</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+        </collectionProp>
+      </elementProp>
+    </TestPlan>
+    <hashTree>
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp-登录+加载MySQL数据集">
+        <intProp name="ThreadGroup.num_threads">1</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </SetupThreadGroup>
+      <hashTree>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="登录、就绪检查、MySQL 数据加载" enabled="true">
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename"></stringProp>
+          <stringProp name="parameters"></stringProp>
+          <stringProp name="script">
+import groovy.json.JsonSlurper
+import java.nio.charset.StandardCharsets
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+
+def fail = { String msg -&gt; throw new IllegalStateException(msg) }
+def eff = { String prop, String var -&gt;
+    String v = props.getProperty(prop)
+    if (v != null &amp;&amp; !v.trim().isEmpty()) return v.trim()
+    String sv = vars.get(var)
+    return sv == null ? &apos;&apos; : sv.trim()
+}
+try {
+    String host = vars.get(&apos;HOST&apos;)
+    String portsCsv = eff(&apos;node.ports&apos;, &apos;NODE_PORTS&apos;)
+    def ports = portsCsv.split(&apos;,&apos;).collect { it.trim() }.findAll { it }
+    if (ports.isEmpty()) fail(&apos;NODE_PORTS 为空&apos;)
+    String victimPort = eff(&apos;victim.port&apos;, &apos;VICTIM_PORT&apos;)
+    def survivors = ports.findAll { it != victimPort }
+    if (survivors.isEmpty()) survivors = ports
+    props.put(&apos;allPorts&apos;, ports.join(&apos;,&apos;))
+    props.put(&apos;activePorts&apos;, ports.join(&apos;,&apos;))
+    props.put(&apos;survivorPorts&apos;, survivors.join(&apos;,&apos;))
+    props.put(&apos;keyPrefix&apos;, eff(&apos;key.prefix&apos;, &apos;KEY_PREFIX&apos;))
+
+    long waitSec = (eff(&apos;health.wait.sec&apos;, &apos;HEALTH_WAIT_SEC&apos;) as long)
+    for (String p : ports) {
+        long deadline = System.currentTimeMillis() + waitSec * 1000L
+        boolean ok = false
+        while (!ok &amp;&amp; System.currentTimeMillis() &lt; deadline) {
+            try {
+                def c = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + p + &apos;/rt/health&apos;).openConnection()
+                c.connectTimeout = 3000
+                c.readTimeout = 5000
+                ok = (c.responseCode == 200)
+            } catch (Exception ignored) {
+            }
+            if (!ok) Thread.sleep(1000)
+        }
+        if (!ok) fail(&apos;节点 &apos; + host + &apos;:&apos; + p + &apos; 在 &apos; + waitSec + &apos;s 内 /rt/health 未就绪&apos;)
+    }
+
+    String loginBody = groovy.json.JsonOutput.toJson([
+            username: eff(&apos;auth.user&apos;, &apos;USERNAME&apos;),
+            password: eff(&apos;auth.password&apos;, &apos;PASSWORD&apos;)])
+    String token = null
+    long loginDeadline = System.currentTimeMillis() + waitSec * 1000L
+    while (token == null &amp;&amp; System.currentTimeMillis() &lt; loginDeadline) {
+        try {
+            def c = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + ports[0] + &apos;/api/auth/login&apos;).openConnection()
+            c.requestMethod = &apos;POST&apos;
+            c.doOutput = true
+            c.connectTimeout = 5000
+            c.readTimeout = 10000
+            c.setRequestProperty(&apos;Content-Type&apos;, &apos;application/json; charset=UTF-8&apos;)
+            c.outputStream.write(loginBody.getBytes(StandardCharsets.UTF_8))
+            int code = c.responseCode
+            def stream = code == 200 ? c.inputStream : c.errorStream
+            String body = stream == null ? &apos;&apos; : stream.getText(&apos;UTF-8&apos;)
+            if (code == 200) {
+                token = new JsonSlurper().parseText(body).token
+            } else {
+                log.warn(&apos;[cache-test] login HTTP &apos; + code + &apos;: &apos; + body)
+            }
+        } catch (Exception e) {
+            log.warn(&apos;[cache-test] login retry: &apos; + e.message)
+        }
+        if (token == null) Thread.sleep(2000)
+    }
+    if (token == null) fail(&apos;登录失败（/api/auth/login），检查 USERNAME/PASSWORD&apos;)
+    props.put(&apos;authToken&apos;, token)
+
+    def probe = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + ports[0]
+            + &apos;/cache/keys?prefix=__cache_test_probe__&amp;limit=1&apos;).openConnection()
+    probe.requestMethod = &apos;GET&apos;
+    probe.setRequestProperty(&apos;Authorization&apos;, &apos;Bearer &apos; + token)
+    probe.connectTimeout = 5000
+    probe.readTimeout = 30000
+    int probeCode = probe.responseCode
+    String probeBody = (probeCode == 200 ? probe.inputStream : probe.errorStream).getText(&apos;UTF-8&apos;)
+    if (probeCode != 200) fail(&apos;CACHE 能力不可用（/cache/keys HTTP &apos; + probeCode + &apos;）: &apos; + probeBody)
+
+    String minNodesRaw = props.getProperty(&apos;min.nodes&apos;)
+    if (minNodesRaw == null || minNodesRaw.trim().isEmpty()) minNodesRaw = vars.get(&apos;REQUIRE_MIN_NODES&apos;)
+    if (minNodesRaw == null || minNodesRaw.trim().isEmpty()) minNodesRaw = &apos;1&apos;
+    long minNodes = (minNodesRaw.trim() as long)
+    if (minNodes &gt; 1) {
+        def stc = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + ports[0] + &apos;/rt/status&apos;).openConnection()
+        stc.requestMethod = &apos;GET&apos;
+        stc.setRequestProperty(&apos;Authorization&apos;, &apos;Bearer &apos; + token)
+        stc.connectTimeout = 5000
+        stc.readTimeout = 30000
+        int stCode = stc.responseCode
+        String stBody = (stCode == 200 ? stc.inputStream : stc.errorStream).getText(&apos;UTF-8&apos;)
+        if (stCode != 200) fail(&apos;/rt/status 查询失败 HTTP &apos; + stCode + &apos;: &apos; + stBody)
+        def st = new JsonSlurper().parseText(stBody)
+        props.put(&apos;entryNodeId&apos;, String.valueOf(st.nodeId))
+        int activeMembers = 0
+        st.members.each { m -&gt; if (m.state == &apos;ACTIVE&apos;) activeMembers++ }
+        if (activeMembers &lt; minNodes) fail(&apos;集群活跃节点数不足：至少需要 &apos; + minNodes + &apos; 个（当前 &apos; + activeMembers + &apos;）&apos;)
+        log.info(&apos;[cache-test] cluster activeMembers=&apos; + activeMembers + &apos;, entry=&apos; + st.nodeId)
+    }
+
+    try {
+        Class.forName(&apos;com.mysql.cj.jdbc.Driver&apos;)
+    } catch (Throwable t) {
+        fail(&apos;缺少 MySQL JDBC 驱动：把 mysql-connector-j-*.jar 放入 JMeter lib/ 或使用 -Juser.classpath 指定；&apos; + t)
+    }
+
+    String mysqlUrl = eff(&apos;mysql.url&apos;, &apos;MYSQL_URL&apos;)
+    String mysqlUser = eff(&apos;mysql.user&apos;, &apos;MYSQL_USER&apos;)
+    String mysqlPass = eff(&apos;mysql.password&apos;, &apos;MYSQL_PASSWORD&apos;)
+    String table = eff(&apos;db.table&apos;, &apos;DB_TABLE&apos;)
+    if (!(table ==~ /[A-Za-z0-9_]+/)) fail(&apos;DB_TABLE 非法: &apos; + table)
+    long maxRows = (eff(&apos;dataset.max.rows&apos;, &apos;DATASET_MAX_ROWS&apos;) as long)
+    String path = eff(&apos;dataset.file&apos;, &apos;DATASET_FILE&apos;)
+    if (!path) fail(&apos;DATASET_FILE 为空&apos;)
+    File outFile = new File(path).absoluteFile
+    outFile.parentFile?.mkdirs()
+
+    String sql = &apos;SELECT id, card_code FROM `&apos; + table + &apos;` WHERE card_code IS NOT NULL AND card_code &lt;&gt; \&apos;\&apos; ORDER BY id&apos;
+    List&lt;Long&gt; offsets = new ArrayList&lt;&gt;()
+    long pos = 0L
+    long count = 0L
+    try (Connection conn = DriverManager.getConnection(mysqlUrl, mysqlUser, mysqlPass);
+         PreparedStatement ps = conn.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+        if (maxRows &gt; 0) ps.setMaxRows((int) Math.min(maxRows, Integer.MAX_VALUE))
+        ps.setFetchSize(Integer.MIN_VALUE) // MySQL Connector/J 流式读取，避免海量表整载入驱动内存
+        try (ResultSet rs = ps.executeQuery();
+             OutputStream out = new BufferedOutputStream(new FileOutputStream(outFile), 1 &lt;&lt; 20)) {
+            while (rs.next()) {
+                String id = rs.getString(1)
+                String code = rs.getString(2)
+                if (id == null || code == null) continue
+                String b64id = java.util.Base64.getEncoder().encodeToString(id.getBytes(StandardCharsets.UTF_8))
+                String b64code = java.util.Base64.getEncoder().encodeToString(code.getBytes(StandardCharsets.UTF_8))
+                byte[] line = (b64id + &apos;\t&apos; + b64code + &apos;\n&apos;).getBytes(StandardCharsets.UTF_8)
+                offsets.add(pos)
+                out.write(line)
+                pos += line.length
+                count++
+                if (count % 100000 == 0) log.info(&apos;[cache-test] dataset loaded &apos; + count + &apos; rows&apos;)
+            }
+        }
+    }
+    if (count == 0) fail(&apos;MySQL 表 &apos; + table + &apos; 无可用数据（id/card_code 非空）&apos;)
+    long[] arr = new long[offsets.size()]
+    for (int i = 0; i &lt; arr.length; i++) arr[i] = offsets.get(i)
+    props.put(&apos;dsOffsets&apos;, arr)
+    props.put(&apos;dsTotal&apos;, Long.valueOf(count))
+    props.put(&apos;dsPath&apos;, outFile.getAbsolutePath())
+
+    String summary = &apos;dataset=&apos; + count + &apos; rows, file=&apos; + outFile.getAbsolutePath() +
+            &apos;, nodes=&apos; + ports.join(&apos;,&apos;)
+
+    String vp = eff(&apos;victim.port&apos;, &apos;VICTIM_PORT&apos;)
+    String victimId = eff(&apos;victim.node.id&apos;, &apos;VICTIM_NODE_ID&apos;)
+    if (!victimId) fail(&apos;VICTIM_NODE_ID 为空&apos;)
+    String entryNodeId = (String) props.get(&apos;entryNodeId&apos;)
+    if (entryNodeId != null &amp;&amp; entryNodeId == victimId) fail(&apos;入口节点不能作为退役目标：请把 VICTIM_NODE_ID 设为其它节点&apos;)
+    props.put(&apos;victimPort&apos;, vp)
+    props.put(&apos;victimNodeId&apos;, victimId)
+    props.put(&apos;victimStopCmd&apos;, eff(&apos;victim.stop.cmd&apos;, &apos;VICTIM_STOP_CMD&apos;))
+    props.put(&apos;drainTimeoutSec&apos;, Long.valueOf(eff(&apos;drain.timeout.sec&apos;, &apos;DRAIN_TIMEOUT_SEC&apos;) as long))
+    props.put(&apos;drainPollMs&apos;, Long.valueOf(eff(&apos;drain.poll.ms&apos;, &apos;DRAIN_POLL_MS&apos;) as long))
+
+    long total = ((Number) props.get(&apos;dsTotal&apos;)).longValue()
+    long configured = eff(&apos;mass.rows&apos;, &apos;MASS_ROWS&apos;) as long
+    long rows = configured &gt; 0 ? Math.min(configured, total) : total
+    props.put(&apos;massRows&apos;, Long.valueOf(rows))
+    props.put(&apos;massCursor&apos;, new java.util.concurrent.atomic.AtomicLong(0L))
+    props.put(&apos;massReadCursor&apos;, new java.util.concurrent.atomic.AtomicLong(0L))
+    props.put(&apos;postVerifyCursor&apos;, new java.util.concurrent.atomic.AtomicLong(0L))
+    long readSamples = eff(&apos;mass.read.samples&apos;, &apos;MASS_READ_SAMPLES&apos;) as long
+    props.put(&apos;massReadSamples&apos;, Long.valueOf(readSamples))
+    String mode = eff(&apos;post.verify.mode&apos;, &apos;POST_VERIFY_MODE&apos;).toLowerCase()
+    long postLimit
+    boolean postRandom
+    if (mode == &apos;none&apos;) {
+        postLimit = 0L
+        postRandom = false
+    } else if (mode == &apos;sample&apos;) {
+        postLimit = eff(&apos;post.verify.samples&apos;, &apos;POST_VERIFY_SAMPLES&apos;) as long
+        postRandom = true
+    } else {
+        postLimit = rows
+        postRandom = false
+    }
+    props.put(&apos;postVerifyLimit&apos;, Long.valueOf(postLimit))
+    props.put(&apos;postVerifyRandom&apos;, Boolean.valueOf(postRandom))
+    summary = summary + &apos;, massRows=&apos; + rows + &apos;, readSamples=&apos; + readSamples +
+            &apos;, postVerify=&apos; + mode + &apos;/&apos; + postLimit + &apos;, victim=&apos; + victimId + &apos;:&apos; + vp
+
+    log.info(&apos;[cache-test] setUp ok: &apos; + summary)
+    SampleResult.setResponseData(summary, &apos;UTF-8&apos;)
+} catch (Throwable t) {
+    String msg = t.message == null ? t.toString() : t.message
+    SampleResult.setSuccessful(false)
+    SampleResult.setResponseCode(&apos;500&apos;)
+    SampleResult.setResponseMessage(msg)
+    SampleResult.setResponseData(msg, &apos;UTF-8&apos;)
+    log.error(&apos;[cache-test] setUp failed: &apos; + msg)
+}
+</stringProp>
+          <stringProp name="scriptLanguage">groovy</stringProp>
+        </JSR223Sampler>
+        <hashTree/>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="MASS_WRITE-海量写入">
+        <stringProp name="ThreadGroup.num_threads">${MASS_WRITE_THREADS}</stringProp>
+        <intProp name="ThreadGroup.ramp_time">2</intProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree/>
+        <WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="循环直到数据耗尽" enabled="true">
+          <stringProp name="WhileController.condition">${__jexl3(vars.get(&apos;HAS_WORK&apos;) != &apos;false&apos;)}</stringProp>
+        </WhileController>
+        <hashTree>
+          <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="取数+随机节点（忽略的辅助采样器）" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="script">
+
+def readRow = { int idx -&gt;
+    def offsets = props.get(&apos;dsOffsets&apos;) as long[]
+    if (offsets == null || idx &lt; 0 || idx &gt;= offsets.length) {
+        throw new IllegalStateException(&apos;dataset 索引越界或未加载: &apos; + idx)
+    }
+    def raf = vars.getObject(&apos;DS_RAF&apos;)
+    if (raf == null) {
+        raf = new RandomAccessFile((String) props.get(&apos;dsPath&apos;), &apos;r&apos;)
+        vars.putObject(&apos;DS_RAF&apos;, raf)
+    }
+    raf.seek(offsets[idx])
+    String line = raf.readLine()
+    if (line == null) throw new IllegalStateException(&apos;dataset 读取到 EOF: &apos; + idx)
+    int tab = line.indexOf(&apos;\t&apos;)
+    if (tab &lt; 0) throw new IllegalStateException(&apos;dataset 行格式错误: &apos; + idx)
+    String id = new String(java.util.Base64.getDecoder().decode(line.substring(0, tab)), java.nio.charset.StandardCharsets.UTF_8)
+    String code = new String(java.util.Base64.getDecoder().decode(line.substring(tab + 1)), java.nio.charset.StandardCharsets.UTF_8)
+    vars.put(&apos;DS_ID&apos;, id)
+    vars.put(&apos;EXPECTED&apos;, code)
+    vars.put(&apos;KEY&apos;, ((String) props.get(&apos;keyPrefix&apos;)) + id)
+}
+def pickPort = {
+    String csv = (String) (props.get(&apos;activePorts&apos;) ?: props.get(&apos;allPorts&apos;))
+    def ps = csv.split(&apos;,&apos;)
+    vars.put(&apos;PORT&apos;, ps[(int) (Math.random() * ps.length)].trim())
+}
+
+long n = ((Number) props.get(&apos;massRows&apos;)).longValue()
+long i = ((java.util.concurrent.atomic.AtomicLong) props.get(&apos;massCursor&apos;)).getAndIncrement()
+if (i &gt;= n) {
+    vars.put(&apos;HAS_WORK&apos;, &apos;false&apos;)
+    SampleResult.setIgnore()
+    return
+}
+vars.put(&apos;HAS_WORK&apos;, &apos;true&apos;)
+readRow((int) i)
+pickPort()
+
+SampleResult.setIgnore()
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Sampler>
+          <hashTree/>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="有数据才发请求" enabled="true">
+            <stringProp name="IfController.condition">${__jexl3(vars.get(&apos;HAS_WORK&apos;) == &apos;true&apos;)}</stringProp>
+            <boolProp name="IfController.evaluateAll">false</boolProp>
+            <boolProp name="IfController.useExpression">true</boolProp>
+          </IfController>
+          <hashTree>
+            <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="MASS_WRITE" enabled="true">
+              <intProp name="HTTPSampler.connect_timeout">10000</intProp>
+              <intProp name="HTTPSampler.response_timeout">30000</intProp>
+              <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+              <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+              <stringProp name="HTTPSampler.protocol">http</stringProp>
+              <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+              <stringProp name="HTTPSampler.path">/cache/${KEY}?type=text</stringProp>
+              <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+              <stringProp name="HTTPSampler.method">PUT</stringProp>
+              <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+              <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+              <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+                <collectionProp name="Arguments.arguments">
+                  <elementProp name="" elementType="HTTPArgument">
+                    <boolProp name="HTTPArgument.always_encode">false</boolProp>
+                    <stringProp name="Argument.value">${EXPECTED}</stringProp>
+                    <stringProp name="Argument.metadata">=</stringProp>
+                  </elementProp>
+                </collectionProp>
+              </elementProp>
+              <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+            </HTTPSamplerProxy>
+            <hashTree>
+              <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type" enabled="true">
+                <collectionProp name="HeaderManager.headers">
+                  <elementProp name="" elementType="Header">
+                    <stringProp name="Header.name">Content-Type</stringProp>
+                    <stringProp name="Header.value">text/plain; charset=UTF-8</stringProp>
+                  </elementProp>
+                </collectionProp>
+              </HeaderManager>
+              <hashTree/>
+              <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+ok" enabled="true">
+                <stringProp name="cacheKey">true</stringProp>
+                <stringProp name="filename"></stringProp>
+                <stringProp name="parameters"></stringProp>
+                <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+if (code != &apos;200&apos;) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(&apos;PUT 期望 200，实际 &apos; + code + &apos;: &apos; + body.take(300))
+} else if (!body.contains(&apos;&quot;ok&quot;:true&apos;)) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(&apos;PUT 响应缺少 ok=true: &apos; + body.take(300))
+}
+</stringProp>
+                <stringProp name="scriptLanguage">groovy</stringProp>
+              </JSR223Assertion>
+              <hashTree/>
+            </hashTree>
+          </hashTree>
+        </hashTree>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="MASS_READ_BEFORE-随机读校验">
+        <stringProp name="ThreadGroup.num_threads">${MASS_READ_THREADS}</stringProp>
+        <intProp name="ThreadGroup.ramp_time">2</intProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree/>
+        <WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="循环直到数据耗尽" enabled="true">
+          <stringProp name="WhileController.condition">${__jexl3(vars.get(&apos;HAS_WORK&apos;) != &apos;false&apos;)}</stringProp>
+        </WhileController>
+        <hashTree>
+          <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="取数+随机节点（忽略的辅助采样器）" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="script">
+
+def readRow = { int idx -&gt;
+    def offsets = props.get(&apos;dsOffsets&apos;) as long[]
+    if (offsets == null || idx &lt; 0 || idx &gt;= offsets.length) {
+        throw new IllegalStateException(&apos;dataset 索引越界或未加载: &apos; + idx)
+    }
+    def raf = vars.getObject(&apos;DS_RAF&apos;)
+    if (raf == null) {
+        raf = new RandomAccessFile((String) props.get(&apos;dsPath&apos;), &apos;r&apos;)
+        vars.putObject(&apos;DS_RAF&apos;, raf)
+    }
+    raf.seek(offsets[idx])
+    String line = raf.readLine()
+    if (line == null) throw new IllegalStateException(&apos;dataset 读取到 EOF: &apos; + idx)
+    int tab = line.indexOf(&apos;\t&apos;)
+    if (tab &lt; 0) throw new IllegalStateException(&apos;dataset 行格式错误: &apos; + idx)
+    String id = new String(java.util.Base64.getDecoder().decode(line.substring(0, tab)), java.nio.charset.StandardCharsets.UTF_8)
+    String code = new String(java.util.Base64.getDecoder().decode(line.substring(tab + 1)), java.nio.charset.StandardCharsets.UTF_8)
+    vars.put(&apos;DS_ID&apos;, id)
+    vars.put(&apos;EXPECTED&apos;, code)
+    vars.put(&apos;KEY&apos;, ((String) props.get(&apos;keyPrefix&apos;)) + id)
+}
+def pickPort = {
+    String csv = (String) (props.get(&apos;activePorts&apos;) ?: props.get(&apos;allPorts&apos;))
+    def ps = csv.split(&apos;,&apos;)
+    vars.put(&apos;PORT&apos;, ps[(int) (Math.random() * ps.length)].trim())
+}
+
+long n = ((Number) props.get(&apos;massRows&apos;)).longValue()
+long samples = ((Number) props.get(&apos;massReadSamples&apos;)).longValue()
+long seq = ((java.util.concurrent.atomic.AtomicLong) props.get(&apos;massReadCursor&apos;)).getAndIncrement()
+if (seq &gt;= samples) {
+    vars.put(&apos;HAS_WORK&apos;, &apos;false&apos;)
+    SampleResult.setIgnore()
+    return
+}
+vars.put(&apos;HAS_WORK&apos;, &apos;true&apos;)
+readRow((int) (Math.random() * n))
+pickPort()
+
+SampleResult.setIgnore()
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Sampler>
+          <hashTree/>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="有数据才发请求" enabled="true">
+            <stringProp name="IfController.condition">${__jexl3(vars.get(&apos;HAS_WORK&apos;) == &apos;true&apos;)}</stringProp>
+            <boolProp name="IfController.evaluateAll">false</boolProp>
+            <boolProp name="IfController.useExpression">true</boolProp>
+          </IfController>
+          <hashTree>
+            <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="MASS_READ_BEFORE" enabled="true">
+              <intProp name="HTTPSampler.connect_timeout">10000</intProp>
+              <intProp name="HTTPSampler.response_timeout">30000</intProp>
+              <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+              <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+              <stringProp name="HTTPSampler.protocol">http</stringProp>
+              <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+              <stringProp name="HTTPSampler.path">/cache/${KEY}</stringProp>
+              <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+              <stringProp name="HTTPSampler.method">GET</stringProp>
+              <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+              <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+              <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+                <collectionProp name="Arguments.arguments"/>
+              </elementProp>
+              <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+            </HTTPSamplerProxy>
+            <hashTree>
+              <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+                <stringProp name="cacheKey">true</stringProp>
+                <stringProp name="filename"></stringProp>
+                <stringProp name="parameters"></stringProp>
+                <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+if (code != &apos;200&apos;) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(&apos;GET 期望 200，实际 &apos; + code + &apos; key=&apos; + vars.get(&apos;KEY&apos;) + &apos;: &apos; + body.take(300))
+    return
+}
+def j = new groovy.json.JsonSlurper().parseText(body)
+String actual = j.value == null ? null : String.valueOf(j.value)
+String expected = vars.get(&apos;EXPECTED&apos;)
+if (actual != expected) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(&apos;值不一致 key=&apos; + vars.get(&apos;KEY&apos;) + &apos; expected=&apos; + expected + &apos; actual=&apos; + actual)
+}
+</stringProp>
+                <stringProp name="scriptLanguage">groovy</stringProp>
+              </JSR223Assertion>
+              <hashTree/>
+            </hashTree>
+          </hashTree>
+        </hashTree>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="MASS_DECOMMISSION-下线节点并等待迁移">
+        <intProp name="ThreadGroup.num_threads">1</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree/>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="退役 VICTIM 节点并等待迁移完成" enabled="true">
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename"></stringProp>
+          <stringProp name="parameters"></stringProp>
+          <stringProp name="script">
+import groovy.json.JsonSlurper
+def fail = { String msg -&gt; throw new IllegalStateException(msg) }
+try {
+    String host = vars.get(&apos;HOST&apos;)
+    String victim = (String) props.get(&apos;victimNodeId&apos;)
+    String survivors = (String) props.get(&apos;survivorPorts&apos;)
+    def sp = survivors.split(&apos;,&apos;).collect { it.trim() }.findAll { it }
+    if (sp.isEmpty()) fail(&apos;无存活节点，无法执行退役&apos;)
+    props.put(&apos;activePorts&apos;, sp.join(&apos;,&apos;))
+    String api = sp[0]
+
+    def login = {
+        String user = props.getProperty(&apos;auth.user&apos;) ?: vars.get(&apos;USERNAME&apos;)
+        String pass = props.getProperty(&apos;auth.password&apos;) ?: vars.get(&apos;PASSWORD&apos;)
+        String body = groovy.json.JsonOutput.toJson([username: user, password: pass])
+        def c = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + api + &apos;/api/auth/login&apos;).openConnection()
+        c.requestMethod = &apos;POST&apos;
+        c.doOutput = true
+        c.connectTimeout = 5000
+        c.readTimeout = 10000
+        c.setRequestProperty(&apos;Content-Type&apos;, &apos;application/json; charset=UTF-8&apos;)
+        c.outputStream.write(body.getBytes(&apos;UTF-8&apos;))
+        int code = c.responseCode
+        def stream = code == 200 ? c.inputStream : c.errorStream
+        String resp = stream == null ? &apos;&apos; : stream.getText(&apos;UTF-8&apos;)
+        if (code == 200) {
+            props.put(&apos;authToken&apos;, new JsonSlurper().parseText(resp).token)
+            log.info(&apos;[cache-test] re-login ok on &apos; + api)
+            return true
+        }
+        log.warn(&apos;[cache-test] re-login HTTP &apos; + code + &apos;: &apos; + resp)
+        return false
+    }
+    def call = { String method, String path, String body -&gt;
+        def c = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + api + path).openConnection()
+        c.requestMethod = method
+        c.connectTimeout = 5000
+        c.readTimeout = 60000
+        c.setRequestProperty(&apos;Authorization&apos;, &apos;Bearer &apos; + props.get(&apos;authToken&apos;))
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty(&apos;Content-Type&apos;, &apos;application/json; charset=UTF-8&apos;)
+            c.outputStream.write(body.getBytes(&apos;UTF-8&apos;))
+        }
+        int code = c.responseCode
+        def stream = (code &gt;= 200 &amp;&amp; code &lt; 300) ? c.inputStream : c.errorStream
+        String resp = stream == null ? &apos;&apos; : stream.getText(&apos;UTF-8&apos;)
+        return [code, resp]
+    }
+    def callAuthed = { String method, String path, String body -&gt;
+        def r = call(method, path, body)
+        if (r[0] == 401) {
+            // 会话 key 可能落在被退役节点并随分区迁移/清理失效：重新登录后重试一次
+            if (login()) r = call(method, path, body)
+        }
+        return r
+    }
+
+    String enc = java.net.URLEncoder.encode(victim, &apos;UTF-8&apos;).replace(&apos;+&apos;, &apos;%20&apos;)
+    def (startCode, startBody) = callAuthed(&apos;POST&apos;, &apos;/rt/nodes/&apos; + enc + &apos;/decommission&apos;, &apos;{&quot;force&quot;:false}&apos;)
+    log.info(&apos;[cache-test] decommission start victim=&apos; + victim + &apos; HTTP &apos; + startCode + &apos;: &apos; + startBody)
+    if (startCode != 200 &amp;&amp; startCode != 202) fail(&apos;启动退役失败 HTTP &apos; + startCode + &apos;: &apos; + startBody)
+    // 主动换一次 token，降低旧会话恰好位于被迁移分区导致的 401 概率
+    login()
+
+    long timeoutMs = ((Number) props.get(&apos;drainTimeoutSec&apos;)).longValue() * 1000L
+    long pollMs = ((Number) props.get(&apos;drainPollMs&apos;)).longValue()
+    long deadline = System.currentTimeMillis() + timeoutMs
+    String state = null
+    int lastLeft = -1
+    int authFails = 0
+    while (System.currentTimeMillis() &lt; deadline) {
+        def (sc, sb) = callAuthed(&apos;GET&apos;, &apos;/rt/nodes/&apos; + enc + &apos;/decommission/status&apos;, null)
+        if (sc == 200) {
+            authFails = 0
+            def j = new JsonSlurper().parseText(sb)
+            state = j.record == null ? null : j.record.state
+            int left = j.totalPartitionsLeft == null ? -1 : ((Number) j.totalPartitionsLeft).intValue()
+            if (left != lastLeft) {
+                log.info(&apos;[cache-test] decommission victim=&apos; + victim + &apos; state=&apos; + state + &apos; partitionsLeft=&apos; + left)
+                lastLeft = left
+            }
+            if (state == &apos;COMPLETED&apos;) break
+            if (state == &apos;FAILED&apos;) fail(&apos;退役失败: &apos; + sb)
+        } else if (sc == 401) {
+            authFails++
+            if (authFails &gt;= 5) fail(&apos;退役期间会话持续失效且重新登录失败（最后响应: &apos; + sb + &apos;）&apos;)
+        } else {
+            log.warn(&apos;[cache-test] decommission status HTTP &apos; + sc + &apos;: &apos; + sb)
+        }
+        Thread.sleep(pollMs)
+    }
+    if (state != &apos;COMPLETED&apos;) fail(&apos;退役在 &apos; + props.get(&apos;drainTimeoutSec&apos;) + &apos;s 内未完成，最后状态=&apos; + state + &apos;，剩余分区=&apos; + lastLeft)
+
+    long settleDeadline = System.currentTimeMillis() + 120000L
+    int active = -1
+    while (System.currentTimeMillis() &lt; settleDeadline) {
+        def (sc, sb) = callAuthed(&apos;GET&apos;, &apos;/rt/status&apos;, null)
+        if (sc == 200) {
+            def j = new JsonSlurper().parseText(sb)
+            active = j.activeMigrationTasks == null ? 0 : ((Number) j.activeMigrationTasks).intValue()
+            if (active == 0) break
+        }
+        Thread.sleep(2000)
+    }
+    log.info(&apos;[cache-test] decommission completed victim=&apos; + victim + &apos; activeMigrationTasks=&apos; + active)
+
+    // 后续校验线程使用 HeaderManager 里的 ${__P(authToken)}，确保拿到存活节点上的新会话
+    boolean relogin = false
+    for (int i = 0; i &lt; 10 &amp;&amp; !relogin; i++) {
+        relogin = login()
+        if (!relogin) Thread.sleep(2000)
+    }
+    if (!relogin) fail(&apos;退役完成后无法在存活节点重新登录，后续校验会 401&apos;)
+
+    String stopCmd = (String) props.get(&apos;victimStopCmd&apos;)
+    if (stopCmd != null &amp;&amp; !stopCmd.trim().isEmpty()) {
+        boolean win = System.getProperty(&apos;os.name&apos;).toLowerCase().contains(&apos;win&apos;)
+        def pb = win ? new ProcessBuilder(&apos;cmd&apos;, &apos;/c&apos;, stopCmd) : new ProcessBuilder(&apos;/bin/sh&apos;, &apos;-c&apos;, stopCmd)
+        pb.redirectErrorStream(true)
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        Process p = pb.start()
+        boolean done = p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)
+        if (!done) {
+            p.destroyForcibly()
+            fail(&apos;停止节点命令超时: &apos; + stopCmd)
+        }
+        if (p.exitValue() != 0) fail(&apos;停止节点命令失败 exit=&apos; + p.exitValue() + &apos;: &apos; + stopCmd)
+        log.info(&apos;[cache-test] victim stop command ok: &apos; + stopCmd)
+        Thread.sleep(5000)
+    }
+
+    props.put(&apos;decommissionOk&apos;, Boolean.TRUE)
+    String summary = &apos;victim=&apos; + victim + &apos; state=COMPLETED survivors=&apos; + sp.join(&apos;,&apos;)
+    SampleResult.setResponseData(summary, &apos;UTF-8&apos;)
+    log.info(&apos;[cache-test] &apos; + summary)
+} catch (Throwable t) {
+    String msg = t.message == null ? t.toString() : t.message
+    // 退役未完成时恢复为全部节点，迁移后校验仍可覆盖所有存活节点
+    props.put(&apos;activePorts&apos;, props.get(&apos;allPorts&apos;))
+    props.put(&apos;decommissionOk&apos;, Boolean.FALSE)
+    SampleResult.setSuccessful(false)
+    SampleResult.setResponseCode(&apos;500&apos;)
+    SampleResult.setResponseMessage(msg)
+    SampleResult.setResponseData(msg, &apos;UTF-8&apos;)
+    log.error(&apos;[cache-test] decommission failed: &apos; + msg)
+}
+</stringProp>
+          <stringProp name="scriptLanguage">groovy</stringProp>
+        </JSR223Sampler>
+        <hashTree/>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="MASS_VERIFY_AFTER-迁移后校验">
+        <stringProp name="ThreadGroup.num_threads">${POST_VERIFY_THREADS}</stringProp>
+        <intProp name="ThreadGroup.ramp_time">2</intProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree/>
+        <WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="循环直到数据耗尽" enabled="true">
+          <stringProp name="WhileController.condition">${__jexl3(vars.get(&apos;HAS_WORK&apos;) != &apos;false&apos;)}</stringProp>
+        </WhileController>
+        <hashTree>
+          <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="取数+随机节点（忽略的辅助采样器）" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="script">
+
+def readRow = { int idx -&gt;
+    def offsets = props.get(&apos;dsOffsets&apos;) as long[]
+    if (offsets == null || idx &lt; 0 || idx &gt;= offsets.length) {
+        throw new IllegalStateException(&apos;dataset 索引越界或未加载: &apos; + idx)
+    }
+    def raf = vars.getObject(&apos;DS_RAF&apos;)
+    if (raf == null) {
+        raf = new RandomAccessFile((String) props.get(&apos;dsPath&apos;), &apos;r&apos;)
+        vars.putObject(&apos;DS_RAF&apos;, raf)
+    }
+    raf.seek(offsets[idx])
+    String line = raf.readLine()
+    if (line == null) throw new IllegalStateException(&apos;dataset 读取到 EOF: &apos; + idx)
+    int tab = line.indexOf(&apos;\t&apos;)
+    if (tab &lt; 0) throw new IllegalStateException(&apos;dataset 行格式错误: &apos; + idx)
+    String id = new String(java.util.Base64.getDecoder().decode(line.substring(0, tab)), java.nio.charset.StandardCharsets.UTF_8)
+    String code = new String(java.util.Base64.getDecoder().decode(line.substring(tab + 1)), java.nio.charset.StandardCharsets.UTF_8)
+    vars.put(&apos;DS_ID&apos;, id)
+    vars.put(&apos;EXPECTED&apos;, code)
+    vars.put(&apos;KEY&apos;, ((String) props.get(&apos;keyPrefix&apos;)) + id)
+}
+def pickPort = {
+    String csv = (String) (props.get(&apos;activePorts&apos;) ?: props.get(&apos;allPorts&apos;))
+    def ps = csv.split(&apos;,&apos;)
+    vars.put(&apos;PORT&apos;, ps[(int) (Math.random() * ps.length)].trim())
+}
+
+long limit = ((Number) props.get(&apos;postVerifyLimit&apos;)).longValue()
+boolean random = ((Boolean) props.get(&apos;postVerifyRandom&apos;)).booleanValue()
+long seq = ((java.util.concurrent.atomic.AtomicLong) props.get(&apos;postVerifyCursor&apos;)).getAndIncrement()
+if (seq &gt;= limit) {
+    vars.put(&apos;HAS_WORK&apos;, &apos;false&apos;)
+    SampleResult.setIgnore()
+    return
+}
+vars.put(&apos;HAS_WORK&apos;, &apos;true&apos;)
+long n = ((Number) props.get(&apos;massRows&apos;)).longValue()
+readRow(random ? (int) (Math.random() * n) : (int) seq)
+pickPort()
+
+SampleResult.setIgnore()
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Sampler>
+          <hashTree/>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="有数据才发请求" enabled="true">
+            <stringProp name="IfController.condition">${__jexl3(vars.get(&apos;HAS_WORK&apos;) == &apos;true&apos;)}</stringProp>
+            <boolProp name="IfController.evaluateAll">false</boolProp>
+            <boolProp name="IfController.useExpression">true</boolProp>
+          </IfController>
+          <hashTree>
+            <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="MASS_VERIFY_AFTER" enabled="true">
+              <intProp name="HTTPSampler.connect_timeout">10000</intProp>
+              <intProp name="HTTPSampler.response_timeout">30000</intProp>
+              <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+              <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+              <stringProp name="HTTPSampler.protocol">http</stringProp>
+              <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+              <stringProp name="HTTPSampler.path">/cache/${KEY}</stringProp>
+              <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+              <stringProp name="HTTPSampler.method">GET</stringProp>
+              <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+              <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+              <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+                <collectionProp name="Arguments.arguments"/>
+              </elementProp>
+              <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+            </HTTPSamplerProxy>
+            <hashTree>
+              <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+                <stringProp name="cacheKey">true</stringProp>
+                <stringProp name="filename"></stringProp>
+                <stringProp name="parameters"></stringProp>
+                <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+if (code != &apos;200&apos;) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(&apos;GET 期望 200，实际 &apos; + code + &apos; key=&apos; + vars.get(&apos;KEY&apos;) + &apos;: &apos; + body.take(300))
+    return
+}
+def j = new groovy.json.JsonSlurper().parseText(body)
+String actual = j.value == null ? null : String.valueOf(j.value)
+String expected = vars.get(&apos;EXPECTED&apos;)
+if (actual != expected) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(&apos;值不一致 key=&apos; + vars.get(&apos;KEY&apos;) + &apos; expected=&apos; + expected + &apos; actual=&apos; + actual)
+}
+</stringProp>
+                <stringProp name="scriptLanguage">groovy</stringProp>
+              </JSR223Assertion>
+              <hashTree/>
+            </hashTree>
+          </hashTree>
+        </hashTree>
+      </hashTree>
+      <PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown-汇总">
+        <intProp name="ThreadGroup.num_threads">1</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </PostThreadGroup>
+      <hashTree>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="汇总前缀总量与节点分布">
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename"></stringProp>
+          <stringProp name="parameters"></stringProp>
+          <stringProp name="script">
+import groovy.json.JsonSlurper
+def summary = new StringBuilder()
+try {
+    summary.append(&apos;massRows=&apos;).append(props.get(&apos;massRows&apos;))
+    summary.append(&apos; perfRows=&apos;).append(props.get(&apos;perfRows&apos;))
+    summary.append(&apos; datasetRows=&apos;).append(props.get(&apos;dsTotal&apos;))
+    summary.append(&apos; decommissionOk=&apos;).append(props.get(&apos;decommissionOk&apos;))
+    String host = vars.get(&apos;HOST&apos;)
+    String token = (String) props.get(&apos;authToken&apos;)
+    String active = (String) (props.get(&apos;activePorts&apos;) ?: props.get(&apos;allPorts&apos;))
+    String first = active.split(&apos;,&apos;)[0].trim()
+    def get = { String path -&gt;
+        def c = (HttpURLConnection) new URL(&apos;http://&apos; + host + &apos;:&apos; + first + path).openConnection()
+        c.requestMethod = &apos;GET&apos;
+        c.connectTimeout = 5000
+        c.readTimeout = 60000
+        c.setRequestProperty(&apos;Authorization&apos;, &apos;Bearer &apos; + token)
+        int code = c.responseCode
+        def stream = code == 200 ? c.inputStream : c.errorStream
+        return [code, stream == null ? &apos;&apos; : stream.getText(&apos;UTF-8&apos;)]
+    }
+    String prefix = (String) props.get(&apos;keyPrefix&apos;)
+    def (kc, kb) = get(&apos;/cache/keys?prefix=&apos; + java.net.URLEncoder.encode(prefix, &apos;UTF-8&apos;) + &apos;&amp;limit=1&apos;)
+    if (kc == 200) {
+        def j = new JsonSlurper().parseText(kb)
+        summary.append(&apos; prefixTotal=&apos;).append(j.total)
+    } else {
+        summary.append(&apos; prefixTotalError=&apos;).append(kc)
+    }
+    def (sc, sb) = get(&apos;/rt/cache/node-stats&apos;)
+    if (sc == 200) {
+        try {
+            def nodes = new JsonSlurper().parseText(sb).nodes
+            nodes.each { nd -&gt;
+                summary.append(&apos; | &apos;).append(nd.nodeId).append(&apos; keys=&apos;).append(nd.keyCount)
+            }
+        } catch (Exception e) {
+            summary.append(&apos; nodeStatsParseError=&apos;).append(e.message)
+        }
+    } else {
+        summary.append(&apos; nodeStatsError=&apos;).append(sc)
+    }
+} catch (Throwable t) {
+    summary.append(&apos; teardownError=&apos;).append(t.message)
+}
+log.info(&apos;[cache-test] summary: &apos; + summary.toString())
+SampleResult.setResponseData(summary.toString(), &apos;UTF-8&apos;)
+</stringProp>
+          <stringProp name="scriptLanguage">groovy</stringProp>
+        </JSR223Sampler>
+        <hashTree/>
+      </hashTree>
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="汇总报告">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>true</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename"></stringProp>
+      </ResultCollector>
+      <hashTree/>
+      <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="查看结果树">
+        <boolProp name="ResultCollector.error_logging">true</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>true</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename"></stringProp>
+      </ResultCollector>
+      <hashTree/>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

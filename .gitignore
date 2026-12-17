@@ -1,0 +1,8 @@
+# ================== Root-level ignores (repo root is F:/yuanma/ww/ww) ==================
+
+# IDE cache / workspace files
+.idea/
+
+# Local environment overrides (contains local absolute paths)
+settings-local.xml
+docker-compose.override.yml

@@ -24,14 +24,16 @@ import com.ww.runtime.server.RuntimeProperties;
 /**
  * runtime-lb 的 Spring 装配（核心模块本身 Spring-free，全部接线在本类完成）。
  *
- * <p>过滤器注册顺序 -90：位于 springSecurityFilterChain(-100) 之后、DispatcherServlet 之前，
- * 保证入口先完成 Bearer 鉴权再分发；仅 REQUEST 分发（ASYNC 不重复代理）。</p>
+ * <p>过滤器注册顺序 -110：位于 springSecurityFilterChain(-100) 之前。
+ * 入口只做代理，不执行 Bearer 鉴权；被代理请求由后端 Spring Security 鉴权一次。
+ * 本机自服务、LB 关闭或非代理路径继续进入本地 Security 链，同样只鉴权一次。
+ * 仅 REQUEST 分发（ASYNC 不重复代理）。</p>
  */
 @Configuration
 public class LbAssembly {
 
-    /** springSecurityFilterChain 的 order 为 -100，LB 过滤器紧随其后。 */
-    private static final int FILTER_ORDER = -90;
+    /** 必须在 springSecurityFilterChain(-100) 之前：入口不鉴权，鉴权由后端完成。 */
+    private static final int FILTER_ORDER = -110;
 
     @Bean
     LbConfigStore lbConfigStore(RuntimeProperties props, ObjectProvider<DataSource> dataSource) {

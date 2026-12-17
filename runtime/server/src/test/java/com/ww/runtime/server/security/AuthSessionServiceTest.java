@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link AuthSessionService} 会话生命周期与权限缓存：创建/解析/续期/撤销、
@@ -126,6 +128,42 @@ class AuthSessionServiceTest {
         assertThat(cache.stored).doesNotContainKey("auth:session:" + token);
     }
 
+    @Test
+    void touchFailureIsSwallowedSoValidationStillPasses() {
+        AuthSessionService.SessionInfo info = new AuthSessionService.SessionInfo(
+                1, "alice", "爱丽丝", 0, 100L);
+        String token = sessions.createSession(info);
+        assertThat(sessions.resolve(token)).isPresent();
+
+        // 属主抖动：gRPC 续期 PUT 被取消——必须不影响本次鉴权，旧会话仍在缓存中
+        cache.failPut = true;
+        assertThatCode(() -> sessions.touch(token, info)).doesNotThrowAnyException();
+        assertThat(sessions.resolve(token)).isPresent();
+    }
+
+    @Test
+    void resolveDistinguishesTransportFailureFromMissingSession() {
+        AuthSessionService.SessionInfo info = new AuthSessionService.SessionInfo(
+                1, "alice", "爱丽丝", 0, 100L);
+        String token = sessions.createSession(info);
+
+        cache.failGet = true;
+        // 传输失败 → AuthBackendUnavailable（过滤器映射 503），不能折叠成 empty（401）
+        assertThatThrownBy(() -> sessions.resolve(token))
+                .isInstanceOf(AuthBackendUnavailableException.class);
+        // 缺 token 永远不访问缓存，直接 empty
+        assertThat(sessions.resolve(null)).isEmpty();
+        assertThat(sessions.resolve("  ")).isEmpty();
+    }
+
+    @Test
+    void permissionCacheFailureFallsBackToStore() {
+        long userId = seedUserWithRole();
+        cache.failGet = true;   // 会话与权限缓存走同一属主，一并不可用
+        RbacStore.UserPermissions perms = sessions.permissions(userId);
+        assertThat(perms.perms()).containsExactly("system:user:list");
+    }
+
     // ------------------------------------------------------------------
     // 工厂
     // ------------------------------------------------------------------
@@ -151,15 +189,26 @@ class AuthSessionServiceTest {
 
         private final Map<String, Object> stored = new HashMap<>();
         private final Map<String, Long> ttls = new HashMap<>();
+        /** 模拟缓存属主不可达（gRPC CANCELLED/UNAVAILABLE → 框架异常），读/写可分别注入。 */
+        private boolean failGet;
+        private boolean failPut;
 
         @Override
         public void put(String key, Object value, long ttlMillis) {
+            if (failPut) {
+                throw new com.ww.runtime.common.RuntimeFrameworkException(
+                        "gateway put failed: CANCELLED");
+            }
             stored.put(key, value);
             ttls.put(key, ttlMillis);
         }
 
         @Override
         public Object get(String key) {
+            if (failGet) {
+                throw new com.ww.runtime.common.RuntimeFrameworkException(
+                        "gateway get failed: CANCELLED");
+            }
             return stored.get(key);
         }
 

@@ -33,13 +33,24 @@ class LbConfigTest {
     @Test
     void protectedPrefixesRejected() {
         for (String bad : List.of("/", "/rt", "/rt/**", "/api/x", "/assets/a.js",
-                "/index.html", "/favicon.ico")) {
+                "/index.html", "/favicon.ico", "/actuator/**", "/error", "/v3/api-docs")) {
             assertThatThrownBy(() -> new LbConfig(false, null, LbStrategy.ROUND_ROBIN, true,
                     List.of("/cache/**", bad), Map.of(), 1000, 1000, 1000, 1000, 0))
                     .as("prefix %s must be rejected", bad)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("protected");
         }
+    }
+
+    @Test
+    void protectedPathsIdentified() {
+        for (String bad : List.of("/", "/rt", "/rt/status", "/api/auth/login", "/assets/app.js",
+                "/actuator/health", "/error", "/swagger-ui/index.html", "/v3/api-docs")) {
+            assertThat(LbConfig.isProtectedPath(bad)).as(bad).isTrue();
+        }
+        assertThat(LbConfig.isProtectedPath("/RT/status?x=1")).isTrue();
+        assertThat(LbConfig.isProtectedPath("/cache/k1")).isFalse();
+        assertThat(LbConfig.isProtectedPath("/storage/bucket/key")).isFalse();
     }
 
     @Test

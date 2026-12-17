@@ -73,3 +73,10 @@ logs/
 docker-compose.override.yml
 /settings-local.xml
 /runtime/data/node0/
+
+# ================== Test execution outputs ==================
+test/**/results/
+*.jtl
+
+# ================== Third-party binary dependencies ==================
+*.jar

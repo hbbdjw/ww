@@ -12,10 +12,8 @@
 #    直到手动 docker start，便于验证 DEAD 检测 / 租约接管等场景。
 #  - 内存约束：每容器 mem_limit 8g，JVM 堆在镜像内钉住 4g（见 Dockerfile
 #    JAVA_OPTS），防止迁移高峰多容器相互挤占导致 OOM。
-#  - 节点间 gRPC 通告地址 = WSL eth0 IP（172.19.190.196）+ 各自唯一端口 9101-9104：
-#    Windows 本地 node-0（不经 compose 网络）与容器 hairpin 均经此地址互通。
-#    注意：WSL 重启后 eth0 IP 可能变化，需用 `wsl hostname -I` 获取新 IP 并同步本文件
-#    与本地 node-0 的 RUNTIME_NODE_HOST（容器 -> Windows 宿主用其默认网关 IP）。
+#  - 节点间 gRPC 通告地址 = Docker 默认网桥网关 172.17.0.1（= host.docker.internal）+ 各自唯一端口
+#    9101-9104：容器经宿主机发布端口 hairpin 互通，不依赖 WSL eth0 IP，WSL 重启后无需改本文件。
 # ============================================================
 
 # 4 节点共享的公共环境变量（YAML 锚点）
@@ -59,8 +57,8 @@ services:
     environment:
       <<: *runtime-common
       RUNTIME_NODE_ID: "node-1"
-      # 对外通告地址 = WSL eth0 IP（Windows 本地 node-0 与容器 hairpin 均可达）
-      RUNTIME_NODE_HOST: "172.19.190.196"
+      # 对外通告地址 = Docker 网桥网关 172.17.0.1（容器经宿主发布端口 hairpin 可达）
+      RUNTIME_NODE_HOST: "172.17.0.1"
       # 监听端口=注册端口（框架不支持二者分离），直接监听发布端口
       RUNTIME_NODE_GRPC_PORT: "9101"
       SERVER_PORT: "8091"
@@ -86,7 +84,7 @@ services:
     environment:
       <<: *runtime-common
       RUNTIME_NODE_ID: "node-2"
-      RUNTIME_NODE_HOST: "172.19.190.196"
+      RUNTIME_NODE_HOST: "172.17.0.1"
       RUNTIME_NODE_GRPC_PORT: "9102"
       SERVER_PORT: "8092"
     ports:
@@ -111,7 +109,7 @@ services:
     environment:
       <<: *runtime-common
       RUNTIME_NODE_ID: "node-3"
-      RUNTIME_NODE_HOST: "172.19.190.196"
+      RUNTIME_NODE_HOST: "172.17.0.1"
       RUNTIME_NODE_GRPC_PORT: "9103"
       SERVER_PORT: "8093"
     ports:
@@ -136,7 +134,7 @@ services:
     environment:
       <<: *runtime-common
       RUNTIME_NODE_ID: "node-4"
-      RUNTIME_NODE_HOST: "172.19.190.196"
+      RUNTIME_NODE_HOST: "172.17.0.1"
       RUNTIME_NODE_GRPC_PORT: "9104"
       SERVER_PORT: "8094"
     ports:

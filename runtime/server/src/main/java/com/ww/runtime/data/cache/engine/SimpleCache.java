@@ -39,6 +39,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     private final ThreadLocal<TxContext<K>> txHolder = new ThreadLocal<>();
     private AofService aofService;
     private java.util.concurrent.ScheduledExecutorService evictionScheduler;
+    /** key 数上限；{@code <=0} 表示不做 key 数维度淘汰（仅受 {@link #maxMemoryBytes} 约束）。 */
     private final int maxSize;
     /** 近似内存水位上限（字节）；0 表示不启用字节维度淘汰。 */
     private final long maxMemoryBytes;
@@ -52,32 +53,17 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     private static final long SIZE_BASE = 64L;
     private static final int SIZE_DEPTH_LIMIT = 8;
     /**
-     * O(1) LRU 缓存淘汰：基于 {@link LinkedHashMap} access-order 模式。
-     * <p>{@code removeEldestEntry} 在 {@code put} 期间自动触发，保证 lruMap 与 store 大小一致。
+     * 近似 LRU 索引：{@link LinkedHashMap} access-order 模式。
+     * <p>容量驱逐统一前置到 {@link #lruPut}（在 {@code put} 之前腾出名额），
+     * 不再在 {@code removeEldestEntry} 这类集合修改回调里删 store / 落 AOF——
+     * 回调内做副作用既可能重入，也会在 {@code removeStoreEntry} 失败时让
+     * lruMap 与 store 悄悄漂移。
      * <p>写路径（put/remove/clear）持锁；热路径 {@link #lruTouch}（每次 GET）
      * 使用 {@code tryLock}——锁竞争时跳过触碰直接返回，避免读路径阻塞；
      * 竞争下 LRU 退化为近似淘汰，正确性不受影响。
      */
     private final ReentrantLock lruLock = new ReentrantLock();
-    private final LinkedHashMap<K, Boolean> lruMap = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<K, Boolean> eldest) {
-            if (size() > maxSize) {
-                if (removeStoreEntry(eldest.getKey())) {
-                    metrics.eviction();
-                    // C16：容量淘汰告警计数（限频告警，默认上限行为不变）
-                    long evictions = lruEvictions.incrementAndGet();
-                    long now = System.currentTimeMillis();
-                    if (now - lastLruEvictWarnAt > 60_000L) {
-                        lastLruEvictWarnAt = now;
-                        LOG.warn("C16 缓存容量淘汰：maxSize={}，累计驱逐 {} 次", maxSize, evictions);
-                    }
-                }
-                return true;
-            }
-            return false;
-        }
-    };
+    private final LinkedHashMap<K, Boolean> lruMap = new LinkedHashMap<>(16, 0.75f, true);
     /** 集合操作（hset/lpush/rpush/sadd/zadd/srem）条带锁：防止并发 TOCTOU 创建重复集合或类型冲突 */
     private static final int COLL_LOCK_STRIPES = 64;
     @SuppressWarnings("unchecked")
@@ -90,6 +76,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     }
     /** Stream 子系统：独立于 KV store，避免污染 keys() 与 LRU。 */
     private final StreamStore streamStore;
+    /** 无参构造的兼容默认值；显式传 {@code <=0} 表示不限制 key 数。 */
     private static final int DEFAULT_MAX_SIZE = 100_000;
     /** 缓存击穿防护：per-key 互斥锁（C42：ConcurrentHashMap 替代 WeakHashMap——弱键锁对象可能被回收导致击穿保护退化） */
     private final Map<K, Object> loaderLocks = new ConcurrentHashMap<>();
@@ -127,7 +114,10 @@ public class SimpleCache<K, V> implements Cache<K, V> {
      */
     public SimpleCache(AofService aofService, int maxSize, StreamStore streamStore, long maxMemoryBytes) {
         this.aofService = aofService;
-        this.maxSize = maxSize > 0 ? maxSize : DEFAULT_MAX_SIZE;
+        // 旧实现把 <=0 悄悄回落成 10 万，导致「不限」无法表达（配置改 0 仍被限死）。
+        // 现语义：>0 = key 数上限；<=0 = 不做 key 数淘汰。无参构造仍显式传 DEFAULT_MAX_SIZE，
+        // 保证现网默认行为不变。
+        this.maxSize = Math.max(0, maxSize);
         this.streamStore = streamStore != null ? streamStore : new StreamStore();
         this.maxMemoryBytes = Math.max(0L, maxMemoryBytes);
     }
@@ -400,6 +390,9 @@ public class SimpleCache<K, V> implements Cache<K, V> {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("keys", keyIndex.size());
         out.put("kvKeys", store.size());
+        // 容量水位可观测：触顶排查时不必再翻配置文件猜 maxSize
+        out.put("maxSize", maxSize);
+        out.put("maxSizeEnabled", maxSize > 0);
         out.put("streams", streamStore.streamCount());
         out.put("estimatedBytes", estimatedBytes.get());
         out.put("maxMemoryBytes", maxMemoryBytes);
@@ -611,6 +604,20 @@ public class SimpleCache<K, V> implements Cache<K, V> {
         return wrongTypeOverwrites.get();
     }
 
+    /**
+     * BUG-006 反方向：KV / 容器写路径发现同名 stream 时，删除该 stream 保持单 key 单类型
+     * （与 {@link #warnWrongTypeOverwrite} 的日志模式一致：覆盖 + 告警计数）。
+     * AOF 记 REMOVE（联动删除 stream），必须在 KV 写入的 AOF 之前。
+     */
+    private void evictStreamOnKvWrite(K key, String command) {
+        if (key == null || !streamStore.hasStream(key.toString())) {
+            return;
+        }
+        warnWrongTypeOverwrite(key, "stream", command);
+        logAof("REMOVE", key);
+        streamStore.removeStream(key.toString());
+    }
+
     /** C16 容量淘汰计数（LRU maxSize 驱逐次数，容量告警载体）。 */
     public long getLruEvictions() {
         return lruEvictions.get();
@@ -662,22 +669,59 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     }
 
     /**
-     * PUT 时更新 LRU：加入或移动到尾部，超限由 removeEldestEntry 自动淘汰。
+     * PUT 时更新 LRU：加入或移动到尾部，<b>名额在 put 之前腾出</b>，稳态严格等于 maxSize。
+     * <p>不能把 {@code removeEldestEntry} 里的 {@code size() > maxSize} 直接改成 {@code >=}：
+     * 那样每次 put 都会先淘汰一个，稳态会变成 maxSize-1（正是「99999」这类 off-by-one）。
+     * 前置驱逐同时把副作用移出了 LinkedHashMap 的修改回调。</p>
      * <p>C21：容量将满时先从最老端小范围扫描（≤{@link #EXPIRED_EVICT_SCAN} 条）
      * 优先驱逐已过期条目——短 TTL 洪水场景下过期条目不再挤占 LRU 名额、把热点 key
      * 挤出缓存（主动清理周期 60s，窗口足够致命）。</p>
+     * <p>maxSize&lt;=0 时不做 key 数淘汰，仅由 {@link #enforceMemoryLimit} 约束字节水位。</p>
      */
     private void lruPut(K key) {
         lruLock.lock();
         try {
-            if (!lruMap.containsKey(key) && lruMap.size() >= maxSize) {
+            if (maxSize > 0 && !lruMap.containsKey(key) && lruMap.size() >= maxSize) {
                 evictExpiredEldestWithinScan();
+                if (lruMap.size() >= maxSize) {
+                    Iterator<Map.Entry<K, Boolean>> it = lruMap.entrySet().iterator();
+                    if (it.hasNext()) {
+                        K victim = it.next().getKey();
+                        it.remove();
+                        evictStoreEntry(victim, "maxSize");
+                    }
+                }
             }
             lruMap.put(key, Boolean.TRUE);
             enforceMemoryLimit();
         } finally {
             lruLock.unlock();
         }
+    }
+
+    /**
+     * 驱逐统一收口：删 store 簿记 + 落 AOF REMOVE + 计数/限频告警。
+     * <p>AOF 开启时淘汰若不记 REMOVE，重启回放会把已淘汰 key「复活」并再次触发淘汰，
+     * 表现为 key 数反复波动甚至「怎么都加不上去」。回放期间 cache 尚未挂接
+     * aofService，此时跳过落盘，由 AOF rewrite 压实旧记录（调小上限后建议主动 compact）。</p>
+     *
+     * @return 是否真的从 store 删除了条目（false = 幽灵 LRU 条目，簿记已清理）
+     */
+    private boolean evictStoreEntry(K key, String reason) {
+        boolean removed = removeStoreEntry(key);
+        if (removed && aofService != null) {
+            aofService.logTyped("REMOVE", key != null ? key.toString() : "");
+        }
+        long evictions = lruEvictions.incrementAndGet();
+        metrics.eviction();
+        long now = System.currentTimeMillis();
+        if (now - lastLruEvictWarnAt > 60_000L) {
+            lastLruEvictWarnAt = now;
+            LOG.warn("C16 缓存容量淘汰：reason={}, maxSize={}, maxMemoryBytes={}, currentKeys={}, "
+                            + "estimatedBytes={}, 累计驱逐 {} 次",
+                    reason, maxSize, maxMemoryBytes, store.size(), estimatedBytes.get(), evictions);
+        }
+        return removed;
     }
 
     /** 近似字节水位驱逐：从 LRU 最老端循环驱逐，直到回到水位以内或无可驱逐条目。 */
@@ -692,21 +736,13 @@ public class SimpleCache<K, V> implements Cache<K, V> {
             }
             K victim = it.next().getKey();
             it.remove();
-            if (removeStoreEntry(victim)) {
-                lruEvictions.incrementAndGet();
+            if (evictStoreEntry(victim, "memory")) {
                 byteEvictions.incrementAndGet();
-                metrics.eviction();
-                long now = System.currentTimeMillis();
-                if (now - lastLruEvictWarnAt > 60_000L) {
-                    lastLruEvictWarnAt = now;
-                    LOG.warn("内存水位淘汰：maxMemoryBytes={}，estimatedBytes={}，累计驱逐 {} 次",
-                            maxMemoryBytes, estimatedBytes.get(), lruEvictions.get());
-                }
             }
         }
     }
 
-    /** C21：从最老端至多扫描 N 条，驱逐首个已过期条目（在 lruLock 内、removeEldestEntry 之外）。 */
+    /** C21：从最老端至多扫描 N 条，驱逐首个已过期条目（在 lruLock 内调用）。 */
     private static final int EXPIRED_EVICT_SCAN = 32;
 
     private void evictExpiredEldestWithinScan() {
@@ -717,16 +753,9 @@ public class SimpleCache<K, V> implements Cache<K, V> {
             if (entry != null && entry.isExpired()) {
                 K stale = candidate.getKey();
                 it.remove();
-                removeStoreEntry(stale);
-                lruEvictions.incrementAndGet();
+                evictStoreEntry(stale, "expired");
                 byteEvictions.incrementAndGet();
                 metrics.expired(1);
-                metrics.eviction();
-                long now = System.currentTimeMillis();
-                if (now - lastLruEvictWarnAt > 60_000L) {
-                    lastLruEvictWarnAt = now;
-                    LOG.warn("C16/C21 容量淘汰（过期优先）：maxSize={}，累计驱逐 {} 次", maxSize, lruEvictions.get());
-                }
                 return;
             }
         }
@@ -749,6 +778,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     @Override
     public void put(K key, V value, long ttlMillis) {
         requireValueFitsMaxMemory(value);
+        evictStreamOnKvWrite(key, "SET");
         queueOrExec(key, "PUT_EXPIRED", new Object[]{value, ttlMillis}, () -> {
             putEntry(key, new CacheEntry<>(value, ttlMillis));
             lruPut(key);
@@ -759,6 +789,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     @Override
     public void put(K key, V value) {
         requireValueFitsMaxMemory(value);
+        evictStreamOnKvWrite(key, "SET");
         queueOrExec(key, "PUT", new Object[]{value}, () -> {
             putEntry(key, new CacheEntry<>(value, 0));
             lruPut(key);
@@ -820,6 +851,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
             return new CacheEntry<>(value, ttlMillis);
         });
         if (applied[0]) {
+            evictStreamOnKvWrite(key, "SETNX");
             indexKey(key);
             setEntryBytes(key, estimateValueBytes(value));
             lruPut(key);
@@ -1159,6 +1191,20 @@ public class SimpleCache<K, V> implements Cache<K, V> {
         return Boolean.TRUE.equals(result);
     }
 
+    /**
+     * BUG-007：CAS 期望值比较——数值按数值语义比较。
+     * SET 经 JSON 解析存 Integer，INCR 后存 Long，Integer(11).equals(Long(11)) 为 false，
+     * 会导致 INCR 之后永远无法 CAS 其值。用 BigDecimal 比较可覆盖 Integer/Long/Double 混用，
+     * 且不会把 1 与 1.5 误判相等；其余类型仍按 Objects.equals。
+     */
+    private static boolean valueEquals(Object current, Object expected) {
+        if (current instanceof Number a && expected instanceof Number b) {
+            return new java.math.BigDecimal(a.toString())
+                    .compareTo(new java.math.BigDecimal(b.toString())) == 0;
+        }
+        return Objects.equals(current, expected);
+    }
+
     private boolean doCasAndLog(K key, V expected, V newValue) {
         requireAofEncodableKey(key, "PUT");
         boolean[] applied = {false};
@@ -1166,7 +1212,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
         store.compute(key, (k, existing) -> {
             if (existing == null || existing.isExpired()
                     || existing.getValue() == NULL_MARKER
-                    || !Objects.equals(existing.getValue(), expected)) {
+                    || !valueEquals(existing.getValue(), expected)) {
                 return existing;
             }
             expire[0] = existing.getExpireTime();
@@ -1234,6 +1280,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     @Override
     @SuppressWarnings("unchecked")
     public void hset(K key, String field, V value) {
+        evictStreamOnKvWrite(key, "HSET");
         ReentrantLock lock = lockFor(key);
         lock.lock();
         try {
@@ -1363,6 +1410,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     @Override
     @SuppressWarnings("unchecked")
     public void lpush(K key, V... values) {
+        evictStreamOnKvWrite(key, "LPUSH");
         queueOrExec(key, "LPUSH", new Object[]{values}, () -> {
             doLpush(key, values);
             return null;
@@ -1405,6 +1453,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     @Override
     @SuppressWarnings("unchecked")
     public void rpush(K key, V... values) {
+        evictStreamOnKvWrite(key, "RPUSH");
         queueOrExec(key, "RPUSH", new Object[]{values}, () -> {
             doRpush(key, values);
             return null;
@@ -1544,6 +1593,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
 
     @Override
     public void sadd(K key, V... members) {
+        evictStreamOnKvWrite(key, "SADD");
         saddCount(key, members);
     }
 
@@ -1664,6 +1714,7 @@ public class SimpleCache<K, V> implements Cache<K, V> {
     @Override
     @SuppressWarnings("unchecked")
     public void zadd(K key, double score, V member) {
+        evictStreamOnKvWrite(key, "ZADD");
         queueOrExec(key, "ZADD", new Object[]{score, member}, () -> {
             doZadd(key, score, member);
             return null;
@@ -1780,6 +1831,10 @@ public class SimpleCache<K, V> implements Cache<K, V> {
                 return Collections.emptyList();
             }
             ConcurrentSkipListMap<Double, java.util.Set<V>> zset = (ConcurrentSkipListMap<Double, java.util.Set<V>>) val;
+            // BUG-008：Redis 语义 min>max 返回空列表，而非 IllegalArgumentException
+            if (min > max || Double.isNaN(min) || Double.isNaN(max)) {
+                return Collections.emptyList();
+            }
             List<V> result = new ArrayList<>();
             for (java.util.Set<V> members : zset.subMap(min, true, max, true).values()) {
                 result.addAll(members);
@@ -2059,11 +2114,22 @@ public class SimpleCache<K, V> implements Cache<K, V> {
 
     /**
      * XADD 包装：调用 streamStore 后记录 AOF（含最终生成的 ID，保证回放后 ID 一致）。
+     *
+     * <p>BUG-006：XADD 前若主 store 存在同名词 KV，按 C24 日志模式告警并覆盖——
+     * 删除主 store 条目保持「单 key 单类型」。AOF 中 REMOVE 必须先于 XADD 记录：
+     * 回放时 REMOVE 会联动删除同名 stream，顺序颠倒会删掉刚写入的消息。</p>
      */
     @SuppressWarnings("unchecked")
     public StreamId xadd(String key, StreamId idReq, Map<String, String> fields, XAddOptions options) {
+        CacheEntry<V> shadowed = key == null ? null : store.get((K) key);
         StreamId finalId = streamStore.xadd(key, idReq, fields, options);
         if (finalId != null && key != null) {
+            if (shadowed != null && !shadowed.isExpired() && shadowed.getValue() != NULL_MARKER) {
+                warnWrongTypeOverwrite((K) key, shadowed.getValue(), "XADD");
+                logAof("REMOVE", (K) key);
+                removeStoreEntry((K) key);
+                lruRemove((K) key);
+            }
             keyIndex.add(key);
             logAof("XADD", (K) key, finalId.getMsTime(), finalId.getSeq(), fields);
         }

@@ -101,6 +101,24 @@ class CacheDataControllerTest {
     }
 
     @Test
+    void deleteByPrefixIsNotLimitedToTenThousandKeys() throws Exception {
+        int total = 10_005;
+        for (int i = 0; i < total; i++) {
+            capability.put("prefix:" + i, "v" + i, 0L);
+        }
+
+        mvc.perform(delete("/cache/keys").param("prefix", "prefix:"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(total))
+                .andExpect(jsonPath("$.failed").value(0))
+                .andExpect(jsonPath("$.truncated").value(false));
+
+        mvc.perform(get("/cache/keys").param("prefix", "prefix:"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
     void plainPutStillOverwrites() throws Exception {
         mvc.perform(put("/cache/k")
                         .contentType(MediaType.TEXT_PLAIN)
@@ -115,5 +133,33 @@ class CacheDataControllerTest {
         mvc.perform(get("/cache/k"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.value").value("v2"));
+    }
+
+    @Test
+    void keysSkipsSecondCountScanWhenResultNotTruncated() throws Exception {
+        CacheGateway spyGateway = org.mockito.Mockito.spy(gateway);
+        MockMvc spyMvc = MockMvcBuilders.standaloneSetup(new CacheDataController(spyGateway)).build();
+        capability.put("k1", "v1", 0);
+        capability.put("k2", "v2", 0);
+
+        spyMvc.perform(get("/cache/keys").param("limit", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.truncated").value(false));
+
+        // 未截断时 total 直接取列表长度：不得再触发一次 O(N) 全集群计数
+        org.mockito.Mockito.verify(spyGateway, org.mockito.Mockito.never())
+                .countKeys(org.mockito.Mockito.nullable(String.class));
+    }
+
+    @Test
+    void keysStillCountsPreciselyWhenTruncated() throws Exception {
+        for (int i = 0; i < 8; i++) {
+            capability.put("k" + i, "v" + i, 0);
+        }
+        mvc.perform(get("/cache/keys").param("limit", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(8))
+                .andExpect(jsonPath("$.truncated").value(true));
     }
 }

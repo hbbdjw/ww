@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -275,9 +276,38 @@ public final class CacheGateway implements AutoCloseable {
             return unwrap(localCommands.execute(request));
         }
         if ("MGET".equals(command)) {
-            List<Object> values = new ArrayList<>();
-            for (String key : CacheCommandSpec.keys(request)) {
-                values.add(executeSingle(CacheCommandRequest.of("GET", key)));
+            List<String> mgetKeys = CacheCommandSpec.keys(request);
+            if (mgetKeys.isEmpty()) {
+                // 与 Redis arity 校验一致：空参数报 INVALID_ARGUMENT，不再静默返回空数组
+                throw new CacheCommandException(CacheCommandException.INVALID_ARGUMENT,
+                        "MGET requires at least 1 key");
+            }
+            if (mgetKeys.size() == 1) {
+                // List.of 不允许 null 元素：单 key 不存在时 executeSingle 返回 null，
+                // 必须用允许 null 的列表（BUG-001），与多 key 路径的 [null] 语义一致
+                return Collections.singletonList(
+                        executeSingle(CacheCommandRequest.of("GET", mgetKeys.get(0))));
+            }
+            // 跨属主 MGET 从 N 次串行 RPC 改为并行；按提交顺序 join 收集，结果严格保序。
+            // CompletionException 拆包回原异常，保持 409/400 等错误映射与串行路径一致。
+            List<java.util.concurrent.CompletableFuture<Object>> futures = mgetKeys.stream()
+                    .map(key -> java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> executeSingle(CacheCommandRequest.of("GET", key)), fanoutExecutor))
+                    .toList();
+            List<Object> values = new ArrayList<>(futures.size());
+            for (java.util.concurrent.CompletableFuture<Object> future : futures) {
+                try {
+                    values.add(future.join());
+                } catch (java.util.concurrent.CompletionException e) {
+                    Throwable cause = e.getCause();
+                    if (cause instanceof RuntimeException runtimeException) {
+                        throw runtimeException;
+                    }
+                    if (cause instanceof Error error) {
+                        throw error;
+                    }
+                    throw new IllegalStateException("MGET failed", cause);
+                }
             }
             return values;
         }
@@ -349,6 +379,12 @@ public final class CacheGateway implements AutoCloseable {
         if (directory != null && client != null) {
             List<NodeId> peers = directory.servingPeers().stream()
                     .filter(p -> !p.equals(self)).toList();
+            // BUG-016：暴露已知但未在 serving 集合中的节点（宕机/目录收敛），
+            // 让监控可从 stats 感知节点缺失，而不是 errors=[]、degraded=0
+            List<NodeId> missing = directory.missingNodes().stream()
+                    .filter(p -> !p.equals(self))
+                    .toList();
+            out.put("missingNodes", missing);
             if (!peers.isEmpty()) {
                 List<java.util.concurrent.CompletableFuture<Map<String, Object>>> futures =
                         peers.stream()
@@ -488,8 +524,9 @@ public final class CacheGateway implements AutoCloseable {
      * C28：批量删除（管理面子树删除用）——逐 key 路由删除派发到 fan-out 专用池并行执行，
      * 超时/异常计入 failed（不回滚、不中断其余），消灭旧实现的串行长事务
      * （1 万 key × 远端 RPC 串占用 HTTP 线程数分钟）。
+     * 已不存在的 key 也计为成功，与单 key DELETE 的幂等语义一致。
      *
-     * @return {@code [deleted, failed]}
+     * @return {@code [deleted, failed]}：deleted=成功处理数（含已不存在），failed=异常/超时数
      */
     public long[] deleteKeys(List<String> keys) {
         if (keys == null || keys.isEmpty()) {
@@ -501,7 +538,8 @@ public final class CacheGateway implements AutoCloseable {
                 futures.add(java.util.concurrent.CompletableFuture
                         .supplyAsync(() -> {
                             try {
-                                return remove(key);
+                                remove(key);
+                                return Boolean.TRUE;
                             } catch (RuntimeException e) {
                                 LOG.debug("deleteKeys: remove failed for {}: {}", key, e.toString());
                                 return Boolean.FALSE;

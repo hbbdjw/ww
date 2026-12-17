@@ -460,7 +460,16 @@ public final class CacheCommandExecutor {
         switch (sub) {
             case "CREATE": {
                 requireArgs(req, 4);
-                StreamId start = StreamId.parse(str(req, 3));
+                String startArg = str(req, 3);
+                StreamId start;
+                if ("$".equals(startArg)) {
+                    // BUG-003：Redis 通配符 $ 表示仅消费组创建之后的新消息（取当前 lastId）
+                    StreamInfo info = engine.getStreamStore().xinfo(key);
+                    start = info == null || info.getLastId() == null
+                            ? StreamId.MIN : info.getLastId();
+                } else {
+                    start = StreamId.parse(startArg);
+                }
                 boolean mkstream = false;
                 for (int i = 4; i < req.args().size(); i++) {
                     if ("MKSTREAM".equalsIgnoreCase(str(req, i))) {
@@ -531,7 +540,10 @@ public final class CacheCommandExecutor {
         long blockMs = 0L;
         int streams = -1;
         List<Object> args = req.args();
-        for (int i = 1; i < args.size(); i++) {
+        // BUG-002：选项解析必须从 i=0 开始。标准 Redis 写法 XREAD STREAMS key id 的
+        // args[0] 就是 STREAMS；旧实现从 i=1 开始会跳过它、把 key 当关键字报错，
+        // 导致标准 Redis 客户端全部失败（P0 用例 TC-X-015）。
+        for (int i = 0; i < args.size(); i++) {
             String token = str(req, i).toUpperCase(Locale.ROOT);
             if ("COUNT".equals(token) && i + 1 < args.size()) {
                 count = lng(req, ++i);

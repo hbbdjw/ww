@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+<hashTree>
+<TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="ww cache 写入/读取/删除性能测试">
+<stringProp name="TestPlan.comments">性能维度：MySQL(tb_inf_report) 取 id/card_code，key=report:{id} value=card_code。三个线程组严格串行（TestPlan.serialize_threadgroups=true）：先并发写入 PERF_ROWS 个 key，再随机读取同样数量并校验值，最后并发删除。聚合报告按 PERF_WRITE/PERF_READ/PERF_DELETE 三个 label 给出吞吐与延迟。</stringProp><boolProp name="TestPlan.serialize_threadgroups">true</boolProp><boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp><boolProp name="TestPlan.functional_mode">false</boolProp><elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="用户定义的变量"><collectionProp name="Arguments.arguments"><elementProp name="HOST" elementType="Argument"><stringProp name="Argument.name">HOST</stringProp><stringProp name="Argument.value">${__P(host,192.168.137.50)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="USERNAME" elementType="Argument"><stringProp name="Argument.name">USERNAME</stringProp><stringProp name="Argument.value">admin</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="PASSWORD" elementType="Argument"><stringProp name="Argument.name">PASSWORD</stringProp><stringProp name="Argument.value">admin123</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="MYSQL_URL" elementType="Argument"><stringProp name="Argument.name">MYSQL_URL</stringProp><stringProp name="Argument.value">jdbc:mysql://127.0.0.1:3308/qmjk_tb?useSSL=false&amp;allowPublicKeyRetrieval=true&amp;characterEncoding=utf8&amp;serverTimezone=Asia/Shanghai</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="MYSQL_USER" elementType="Argument"><stringProp name="Argument.name">MYSQL_USER</stringProp><stringProp name="Argument.value">root</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="MYSQL_PASSWORD" elementType="Argument"><stringProp name="Argument.name">MYSQL_PASSWORD</stringProp><stringProp name="Argument.value">123456</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="DB_TABLE" elementType="Argument"><stringProp name="Argument.name">DB_TABLE</stringProp><stringProp name="Argument.value">tb_inf_report</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="DATASET_FILE" elementType="Argument"><stringProp name="Argument.name">DATASET_FILE</stringProp><stringProp name="Argument.value">cache-report-dataset.tsv</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="DATASET_MAX_ROWS" elementType="Argument"><stringProp name="Argument.name">DATASET_MAX_ROWS</stringProp><stringProp name="Argument.value">0</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="KEY_PREFIX" elementType="Argument"><stringProp name="Argument.name">KEY_PREFIX</stringProp><stringProp name="Argument.value">report:</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="HEALTH_WAIT_SEC" elementType="Argument"><stringProp name="Argument.name">HEALTH_WAIT_SEC</stringProp><stringProp name="Argument.value">120</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="NODE_PORTS" elementType="Argument"><stringProp name="Argument.name">NODE_PORTS</stringProp><stringProp name="Argument.value">8091</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="VICTIM_NODE_ID" elementType="Argument"><stringProp name="Argument.name">VICTIM_NODE_ID</stringProp><stringProp name="Argument.value">node-3</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="VICTIM_PORT" elementType="Argument"><stringProp name="Argument.name">VICTIM_PORT</stringProp><stringProp name="Argument.value">8093</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="PERF_ROWS" elementType="Argument"><stringProp name="Argument.name">PERF_ROWS</stringProp><stringProp name="Argument.value">${__P(perf.rows,100000)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="PERF_WRITE_THREADS" elementType="Argument"><stringProp name="Argument.name">PERF_WRITE_THREADS</stringProp><stringProp name="Argument.value">${__P(perf.write.threads,16)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="PERF_READ_THREADS" elementType="Argument"><stringProp name="Argument.name">PERF_READ_THREADS</stringProp><stringProp name="Argument.value">${__P(perf.read.threads,16)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp><elementProp name="PERF_DELETE_THREADS" elementType="Argument"><stringProp name="Argument.name">PERF_DELETE_THREADS</stringProp><stringProp name="Argument.value">${__P(perf.delete.threads,16)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp></collectionProp></elementProp>
+</TestPlan>
+<hashTree>
+<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp-登录+加载MySQL数据集" enabled="true"><intProp name="ThreadGroup.num_threads">1</intProp><intProp name="ThreadGroup.ramp_time">1</intProp><boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp><stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器"><stringProp name="LoopController.loops">1</stringProp><boolProp name="LoopController.continue_forever">false</boolProp></elementProp></SetupThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="登录、就绪检查、MySQL 数据加载" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+import groovy.json.JsonSlurper
+import java.nio.charset.StandardCharsets
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+
+def fail = { String msg -&gt; throw new IllegalStateException(msg) }
+def eff = { String prop, String var -&gt;
+    String v = props.getProperty(prop)
+    if (v != null &amp;&amp; !v.trim().isEmpty()) return v.trim()
+    String sv = vars.get(var)
+    return sv == null ? '' : sv.trim()
+}
+try {
+    String host = vars.get('HOST')
+    String portsCsv = eff('node.ports', 'NODE_PORTS')
+    def ports = portsCsv.split(',').collect { it.trim() }.findAll { it }
+    if (ports.isEmpty()) fail('NODE_PORTS 为空')
+    String victimPort = eff('victim.port', 'VICTIM_PORT')
+    def survivors = ports.findAll { it != victimPort }
+    if (survivors.isEmpty()) survivors = ports
+    props.put('allPorts', ports.join(','))
+    props.put('activePorts', ports.join(','))
+    props.put('survivorPorts', survivors.join(','))
+    props.put('keyPrefix', eff('key.prefix', 'KEY_PREFIX'))
+
+    long waitSec = (eff('health.wait.sec', 'HEALTH_WAIT_SEC') as long)
+    for (String p : ports) {
+        long deadline = System.currentTimeMillis() + waitSec * 1000L
+        boolean ok = false
+        while (!ok &amp;&amp; System.currentTimeMillis() &lt; deadline) {
+            try {
+                def c = (HttpURLConnection) new URL('http://' + host + ':' + p + '/rt/health').openConnection()
+                c.connectTimeout = 3000
+                c.readTimeout = 5000
+                ok = (c.responseCode == 200)
+            } catch (Exception ignored) {
+            }
+            if (!ok) Thread.sleep(1000)
+        }
+        if (!ok) fail('节点 ' + host + ':' + p + ' 在 ' + waitSec + 's 内 /rt/health 未就绪')
+    }
+
+    String loginBody = groovy.json.JsonOutput.toJson([
+            username: eff('auth.user', 'USERNAME'),
+            password: eff('auth.password', 'PASSWORD')])
+    String token = null
+    long loginDeadline = System.currentTimeMillis() + waitSec * 1000L
+    while (token == null &amp;&amp; System.currentTimeMillis() &lt; loginDeadline) {
+        try {
+            def c = (HttpURLConnection) new URL('http://' + host + ':' + ports[0] + '/api/auth/login').openConnection()
+            c.requestMethod = 'POST'
+            c.doOutput = true
+            c.connectTimeout = 5000
+            c.readTimeout = 10000
+            c.setRequestProperty('Content-Type', 'application/json; charset=UTF-8')
+            c.outputStream.write(loginBody.getBytes(StandardCharsets.UTF_8))
+            int code = c.responseCode
+            def stream = code == 200 ? c.inputStream : c.errorStream
+            String body = stream == null ? '' : stream.getText('UTF-8')
+            if (code == 200) {
+                token = new JsonSlurper().parseText(body).token
+            } else {
+                log.warn('[cache-test] login HTTP ' + code + ': ' + body)
+            }
+        } catch (Exception e) {
+            log.warn('[cache-test] login retry: ' + e.message)
+        }
+        if (token == null) Thread.sleep(2000)
+    }
+    if (token == null) fail('登录失败（/api/auth/login），检查 USERNAME/PASSWORD')
+    props.put('authToken', token)
+
+    def probe = (HttpURLConnection) new URL('http://' + host + ':' + ports[0]
+            + '/cache/keys?prefix=__cache_test_probe__&amp;limit=1').openConnection()
+    probe.requestMethod = 'GET'
+    probe.setRequestProperty('Authorization', 'Bearer ' + token)
+    probe.connectTimeout = 5000
+    probe.readTimeout = 30000
+    int probeCode = probe.responseCode
+    String probeBody = (probeCode == 200 ? probe.inputStream : probe.errorStream).getText('UTF-8')
+    if (probeCode != 200) fail('CACHE 能力不可用（/cache/keys HTTP ' + probeCode + '）: ' + probeBody)
+
+    String minNodesRaw = props.getProperty('min.nodes')
+    if (minNodesRaw == null || minNodesRaw.trim().isEmpty()) minNodesRaw = vars.get('REQUIRE_MIN_NODES')
+    if (minNodesRaw == null || minNodesRaw.trim().isEmpty()) minNodesRaw = '1'
+    long minNodes = (minNodesRaw.trim() as long)
+    if (minNodes &gt; 1) {
+        def stc = (HttpURLConnection) new URL('http://' + host + ':' + ports[0] + '/rt/status').openConnection()
+        stc.requestMethod = 'GET'
+        stc.setRequestProperty('Authorization', 'Bearer ' + token)
+        stc.connectTimeout = 5000
+        stc.readTimeout = 30000
+        int stCode = stc.responseCode
+        String stBody = (stCode == 200 ? stc.inputStream : stc.errorStream).getText('UTF-8')
+        if (stCode != 200) fail('/rt/status 查询失败 HTTP ' + stCode + ': ' + stBody)
+        def st = new JsonSlurper().parseText(stBody)
+        props.put('entryNodeId', String.valueOf(st.nodeId))
+        int activeMembers = 0
+        st.members.each { m -&gt; if (m.state == 'ACTIVE') activeMembers++ }
+        if (activeMembers &lt; minNodes) fail('集群活跃节点数不足：至少需要 ' + minNodes + ' 个（当前 ' + activeMembers + '）')
+        log.info('[cache-test] cluster activeMembers=' + activeMembers + ', entry=' + st.nodeId)
+    }
+
+    try {
+        Class.forName('com.mysql.cj.jdbc.Driver')
+    } catch (Throwable t) {
+        fail('缺少 MySQL JDBC 驱动：把 mysql-connector-j-*.jar 放入 JMeter lib/ 或使用 -Juser.classpath 指定；' + t)
+    }
+
+    String mysqlUrl = eff('mysql.url', 'MYSQL_URL')
+    String mysqlUser = eff('mysql.user', 'MYSQL_USER')
+    String mysqlPass = eff('mysql.password', 'MYSQL_PASSWORD')
+    String table = eff('db.table', 'DB_TABLE')
+    if (!(table ==~ /[A-Za-z0-9_]+/)) fail('DB_TABLE 非法: ' + table)
+    long maxRows = (eff('dataset.max.rows', 'DATASET_MAX_ROWS') as long)
+    String path = eff('dataset.file', 'DATASET_FILE')
+    if (!path) fail('DATASET_FILE 为空')
+    File outFile = new File(path).absoluteFile
+    outFile.parentFile?.mkdirs()
+
+    String sql = 'SELECT id, card_code FROM `' + table + '` WHERE card_code IS NOT NULL AND card_code &lt;&gt; \'\' ORDER BY id'
+    List&lt;Long&gt; offsets = new ArrayList&lt;&gt;()
+    long pos = 0L
+    long count = 0L
+    try (Connection conn = DriverManager.getConnection(mysqlUrl, mysqlUser, mysqlPass);
+         PreparedStatement ps = conn.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+        if (maxRows &gt; 0) ps.setMaxRows((int) Math.min(maxRows, Integer.MAX_VALUE))
+        ps.setFetchSize(Integer.MIN_VALUE) // MySQL Connector/J 流式读取，避免海量表整载入驱动内存
+        try (ResultSet rs = ps.executeQuery();
+             OutputStream out = new BufferedOutputStream(new FileOutputStream(outFile), 1 &lt;&lt; 20)) {
+            while (rs.next()) {
+                String id = rs.getString(1)
+                String code = rs.getString(2)
+                if (id == null || code == null) continue
+                String b64id = java.util.Base64.getEncoder().encodeToString(id.getBytes(StandardCharsets.UTF_8))
+                String b64code = java.util.Base64.getEncoder().encodeToString(code.getBytes(StandardCharsets.UTF_8))
+                byte[] line = (b64id + '\t' + b64code + '\n').getBytes(StandardCharsets.UTF_8)
+                offsets.add(pos)
+                out.write(line)
+                pos += line.length
+                count++
+                if (count % 100000 == 0) log.info('[cache-test] dataset loaded ' + count + ' rows')
+            }
+        }
+    }
+    if (count == 0) fail('MySQL 表 ' + table + ' 无可用数据（id/card_code 非空）')
+    long[] arr = new long[offsets.size()]
+    for (int i = 0; i &lt; arr.length; i++) arr[i] = offsets.get(i)
+    props.put('dsOffsets', arr)
+    props.put('dsTotal', Long.valueOf(count))
+    props.put('dsPath', outFile.getAbsolutePath())
+
+    String summary = 'dataset=' + count + ' rows, file=' + outFile.getAbsolutePath() +
+            ', nodes=' + ports.join(',')
+
+    long total = ((Number) props.get('dsTotal')).longValue()
+    long configured = eff('perf.rows', 'PERF_ROWS') as long
+    long rows = configured &gt; 0 ? Math.min(configured, total) : total
+    props.put('perfRows', Long.valueOf(rows))
+    props.put('perfWriteCursor', new java.util.concurrent.atomic.AtomicLong(0L))
+    props.put('perfReadCursor', new java.util.concurrent.atomic.AtomicLong(0L))
+    props.put('perfDeleteCursor', new java.util.concurrent.atomic.AtomicLong(0L))
+    summary = summary + ', perfRows=' + rows
+
+    log.info('[cache-test] setUp ok: ' + summary)
+    SampleResult.setResponseData(summary, 'UTF-8')
+} catch (Throwable t) {
+    String msg = t.message == null ? t.toString() : t.message
+    SampleResult.setSuccessful(false)
+    SampleResult.setResponseCode('500')
+    SampleResult.setResponseMessage(msg)
+    SampleResult.setResponseData(msg, 'UTF-8')
+    log.error('[cache-test] setUp failed: ' + msg)
+}
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Sampler><hashTree/></hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="PERF_WRITE-写入性能" enabled="true"><stringProp name="ThreadGroup.num_threads">${PERF_WRITE_THREADS}</stringProp><stringProp name="ThreadGroup.ramp_time">2</stringProp><stringProp name="ThreadGroup.duration"></stringProp><longProp name="ThreadGroup.delay">0</longProp><boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp><boolProp name="ThreadGroup.scheduler">false</boolProp><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器"><stringProp name="LoopController.loops">1</stringProp><boolProp name="LoopController.continue_forever">false</boolProp></elementProp></ThreadGroup><hashTree><HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true"><collectionProp name="HeaderManager.headers"><elementProp name="" elementType="Header"><stringProp name="Header.name">Authorization</stringProp><stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp></elementProp></collectionProp></HeaderManager><hashTree/><WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="循环直到数据耗尽" enabled="true"><stringProp name="WhileController.condition">${__jexl3(vars.get('HAS_WORK') != 'false')}</stringProp></WhileController><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="取数+随机节点（忽略的辅助采样器）" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+
+def readRow = { int idx -&gt;
+    def offsets = props.get('dsOffsets') as long[]
+    if (offsets == null || idx &lt; 0 || idx &gt;= offsets.length) {
+        throw new IllegalStateException('dataset 索引越界或未加载: ' + idx)
+    }
+    def raf = vars.getObject('DS_RAF')
+    if (raf == null) {
+        raf = new RandomAccessFile((String) props.get('dsPath'), 'r')
+        vars.putObject('DS_RAF', raf)
+    }
+    raf.seek(offsets[idx])
+    String line = raf.readLine()
+    if (line == null) throw new IllegalStateException('dataset 读取到 EOF: ' + idx)
+    int tab = line.indexOf('\t')
+    if (tab &lt; 0) throw new IllegalStateException('dataset 行格式错误: ' + idx)
+    String id = new String(java.util.Base64.getDecoder().decode(line.substring(0, tab)), java.nio.charset.StandardCharsets.UTF_8)
+    String code = new String(java.util.Base64.getDecoder().decode(line.substring(tab + 1)), java.nio.charset.StandardCharsets.UTF_8)
+    vars.put('DS_ID', id)
+    vars.put('EXPECTED', code)
+    vars.put('KEY', ((String) props.get('keyPrefix')) + id)
+}
+def pickPort = {
+    String csv = (String) (props.get('activePorts') ?: props.get('allPorts'))
+    def ps = csv.split(',')
+    vars.put('PORT', ps[(int) (Math.random() * ps.length)].trim())
+}
+
+long n = ((Number) props.get('perfRows')).longValue()
+long i = ((java.util.concurrent.atomic.AtomicLong) props.get('perfWriteCursor')).getAndIncrement()
+if (i &gt;= n) {
+    vars.put('HAS_WORK', 'false')
+    SampleResult.setIgnore()
+    return
+}
+vars.put('HAS_WORK', 'true')
+readRow((int) i)
+pickPort()
+
+SampleResult.setIgnore()
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Sampler><hashTree/><IfController guiclass="IfControllerPanel" testclass="IfController" testname="有数据才发请求" enabled="true"><stringProp name="IfController.condition">${__jexl3(vars.get('HAS_WORK') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController><hashTree><HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="PERF_WRITE" enabled="true"><intProp name="HTTPSampler.connect_timeout">10000</intProp><intProp name="HTTPSampler.response_timeout">30000</intProp><stringProp name="HTTPSampler.domain">${HOST}</stringProp><stringProp name="HTTPSampler.port">${PORT}</stringProp><stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp><stringProp name="HTTPSampler.path">/cache/${KEY}?type=text</stringProp><boolProp name="HTTPSampler.follow_redirects">true</boolProp><stringProp name="HTTPSampler.method">PUT</stringProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><boolProp name="HTTPSampler.postBodyRaw">true</boolProp><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"><elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">${EXPECTED}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp></collectionProp></elementProp><stringProp name="HTTPSampler.implementation">HttpClient4</stringProp></HTTPSamplerProxy><hashTree><HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type" enabled="true"><collectionProp name="HeaderManager.headers"><elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">text/plain; charset=UTF-8</stringProp></elementProp></collectionProp></HeaderManager><hashTree/><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+ok" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('PUT 期望 200，实际 ' + code + ': ' + body.take(300))
+} else if (!body.contains('"ok":true')) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('PUT 响应缺少 ok=true: ' + body.take(300))
+}
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Assertion><hashTree/></hashTree></hashTree></hashTree></hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="PERF_READ-读取性能" enabled="true"><stringProp name="ThreadGroup.num_threads">${PERF_READ_THREADS}</stringProp><stringProp name="ThreadGroup.ramp_time">2</stringProp><stringProp name="ThreadGroup.duration"></stringProp><longProp name="ThreadGroup.delay">0</longProp><boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp><boolProp name="ThreadGroup.scheduler">false</boolProp><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器"><stringProp name="LoopController.loops">1</stringProp><boolProp name="LoopController.continue_forever">false</boolProp></elementProp></ThreadGroup><hashTree><HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true"><collectionProp name="HeaderManager.headers"><elementProp name="" elementType="Header"><stringProp name="Header.name">Authorization</stringProp><stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp></elementProp></collectionProp></HeaderManager><hashTree/><WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="循环直到数据耗尽" enabled="true"><stringProp name="WhileController.condition">${__jexl3(vars.get('HAS_WORK') != 'false')}</stringProp></WhileController><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="取数+随机节点（忽略的辅助采样器）" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+
+def readRow = { int idx -&gt;
+    def offsets = props.get('dsOffsets') as long[]
+    if (offsets == null || idx &lt; 0 || idx &gt;= offsets.length) {
+        throw new IllegalStateException('dataset 索引越界或未加载: ' + idx)
+    }
+    def raf = vars.getObject('DS_RAF')
+    if (raf == null) {
+        raf = new RandomAccessFile((String) props.get('dsPath'), 'r')
+        vars.putObject('DS_RAF', raf)
+    }
+    raf.seek(offsets[idx])
+    String line = raf.readLine()
+    if (line == null) throw new IllegalStateException('dataset 读取到 EOF: ' + idx)
+    int tab = line.indexOf('\t')
+    if (tab &lt; 0) throw new IllegalStateException('dataset 行格式错误: ' + idx)
+    String id = new String(java.util.Base64.getDecoder().decode(line.substring(0, tab)), java.nio.charset.StandardCharsets.UTF_8)
+    String code = new String(java.util.Base64.getDecoder().decode(line.substring(tab + 1)), java.nio.charset.StandardCharsets.UTF_8)
+    vars.put('DS_ID', id)
+    vars.put('EXPECTED', code)
+    vars.put('KEY', ((String) props.get('keyPrefix')) + id)
+}
+def pickPort = {
+    String csv = (String) (props.get('activePorts') ?: props.get('allPorts'))
+    def ps = csv.split(',')
+    vars.put('PORT', ps[(int) (Math.random() * ps.length)].trim())
+}
+
+long n = ((Number) props.get('perfRows')).longValue()
+long i = ((java.util.concurrent.atomic.AtomicLong) props.get('perfReadCursor')).getAndIncrement()
+if (i &gt;= n) {
+    vars.put('HAS_WORK', 'false')
+    SampleResult.setIgnore()
+    return
+}
+vars.put('HAS_WORK', 'true')
+readRow((int) (Math.random() * n))
+pickPort()
+
+SampleResult.setIgnore()
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Sampler><hashTree/><IfController guiclass="IfControllerPanel" testclass="IfController" testname="有数据才发请求" enabled="true"><stringProp name="IfController.condition">${__jexl3(vars.get('HAS_WORK') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController><hashTree><HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="PERF_READ" enabled="true"><intProp name="HTTPSampler.connect_timeout">10000</intProp><intProp name="HTTPSampler.response_timeout">30000</intProp><stringProp name="HTTPSampler.domain">${HOST}</stringProp><stringProp name="HTTPSampler.port">${PORT}</stringProp><stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp><stringProp name="HTTPSampler.path">/cache/${KEY}</stringProp><boolProp name="HTTPSampler.follow_redirects">true</boolProp><stringProp name="HTTPSampler.method">GET</stringProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><boolProp name="HTTPSampler.postBodyRaw">false</boolProp><elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量"><collectionProp name="Arguments.arguments"/></elementProp><stringProp name="HTTPSampler.implementation">HttpClient4</stringProp></HTTPSamplerProxy><hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('GET 期望 200，实际 ' + code + ' key=' + vars.get('KEY') + ': ' + body.take(300))
+    return
+}
+def j = new groovy.json.JsonSlurper().parseText(body)
+String actual = j.value == null ? null : String.valueOf(j.value)
+String expected = vars.get('EXPECTED')
+if (actual != expected) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('值不一致 key=' + vars.get('KEY') + ' expected=' + expected + ' actual=' + actual)
+}
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Assertion><hashTree/></hashTree></hashTree></hashTree></hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="PERF_DELETE-删除性能" enabled="true"><stringProp name="ThreadGroup.num_threads">${PERF_DELETE_THREADS}</stringProp><stringProp name="ThreadGroup.ramp_time">2</stringProp><stringProp name="ThreadGroup.duration"></stringProp><longProp name="ThreadGroup.delay">0</longProp><boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp><boolProp name="ThreadGroup.scheduler">false</boolProp><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器"><stringProp name="LoopController.loops">1</stringProp><boolProp name="LoopController.continue_forever">false</boolProp></elementProp></ThreadGroup><hashTree><HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true"><collectionProp name="HeaderManager.headers"><elementProp name="" elementType="Header"><stringProp name="Header.name">Authorization</stringProp><stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp></elementProp></collectionProp></HeaderManager><hashTree/><WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="循环直到数据耗尽" enabled="true"><stringProp name="WhileController.condition">${__jexl3(vars.get('HAS_WORK') != 'false')}</stringProp></WhileController><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="取数+随机节点（忽略的辅助采样器）" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+
+def readRow = { int idx -&gt;
+    def offsets = props.get('dsOffsets') as long[]
+    if (offsets == null || idx &lt; 0 || idx &gt;= offsets.length) {
+        throw new IllegalStateException('dataset 索引越界或未加载: ' + idx)
+    }
+    def raf = vars.getObject('DS_RAF')
+    if (raf == null) {
+        raf = new RandomAccessFile((String) props.get('dsPath'), 'r')
+        vars.putObject('DS_RAF', raf)
+    }
+    raf.seek(offsets[idx])
+    String line = raf.readLine()
+    if (line == null) throw new IllegalStateException('dataset 读取到 EOF: ' + idx)
+    int tab = line.indexOf('\t')
+    if (tab &lt; 0) throw new IllegalStateException('dataset 行格式错误: ' + idx)
+    String id = new String(java.util.Base64.getDecoder().decode(line.substring(0, tab)), java.nio.charset.StandardCharsets.UTF_8)
+    String code = new String(java.util.Base64.getDecoder().decode(line.substring(tab + 1)), java.nio.charset.StandardCharsets.UTF_8)
+    vars.put('DS_ID', id)
+    vars.put('EXPECTED', code)
+    vars.put('KEY', ((String) props.get('keyPrefix')) + id)
+}
+def pickPort = {
+    String csv = (String) (props.get('activePorts') ?: props.get('allPorts'))
+    def ps = csv.split(',')
+    vars.put('PORT', ps[(int) (Math.random() * ps.length)].trim())
+}
+
+long n = ((Number) props.get('perfRows')).longValue()
+long i = ((java.util.concurrent.atomic.AtomicLong) props.get('perfDeleteCursor')).getAndIncrement()
+if (i &gt;= n) {
+    vars.put('HAS_WORK', 'false')
+    SampleResult.setIgnore()
+    return
+}
+vars.put('HAS_WORK', 'true')
+readRow((int) i)
+pickPort()
+
+SampleResult.setIgnore()
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Sampler><hashTree/><IfController guiclass="IfControllerPanel" testclass="IfController" testname="有数据才发请求" enabled="true"><stringProp name="IfController.condition">${__jexl3(vars.get('HAS_WORK') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController><hashTree><HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="PERF_DELETE" enabled="true"><intProp name="HTTPSampler.connect_timeout">10000</intProp><intProp name="HTTPSampler.response_timeout">30000</intProp><stringProp name="HTTPSampler.domain">${HOST}</stringProp><stringProp name="HTTPSampler.port">${PORT}</stringProp><stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp><stringProp name="HTTPSampler.path">/cache/${KEY}</stringProp><boolProp name="HTTPSampler.follow_redirects">true</boolProp><stringProp name="HTTPSampler.method">DELETE</stringProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><boolProp name="HTTPSampler.postBodyRaw">false</boolProp><elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量"><collectionProp name="Arguments.arguments"/></elementProp><stringProp name="HTTPSampler.implementation">HttpClient4</stringProp></HTTPSamplerProxy><hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 204" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+def code = SampleResult.getResponseCode()
+if (code != '204') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('DELETE 期望 204，实际 ' + code + ' key=' + vars.get('KEY') + ': ' + SampleResult.getResponseDataAsString().take(300))
+}
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Assertion><hashTree/></hashTree></hashTree></hashTree></hashTree><PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown-汇总" enabled="true"><intProp name="ThreadGroup.num_threads">1</intProp><intProp name="ThreadGroup.ramp_time">1</intProp><boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器"><stringProp name="LoopController.loops">1</stringProp><boolProp name="LoopController.continue_forever">false</boolProp></elementProp></PostThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="汇总前缀总量与节点分布" enabled="true"><stringProp name="cacheKey">true</stringProp><stringProp name="filename"></stringProp><stringProp name="parameters"></stringProp><stringProp name="script">
+import groovy.json.JsonSlurper
+def summary = new StringBuilder()
+try {
+    summary.append('massRows=').append(props.get('massRows'))
+    summary.append(' perfRows=').append(props.get('perfRows'))
+    summary.append(' datasetRows=').append(props.get('dsTotal'))
+    summary.append(' decommissionOk=').append(props.get('decommissionOk'))
+    String host = vars.get('HOST')
+    String token = (String) props.get('authToken')
+    String active = (String) (props.get('activePorts') ?: props.get('allPorts'))
+    String first = active.split(',')[0].trim()
+    def get = { String path -&gt;
+        def c = (HttpURLConnection) new URL('http://' + host + ':' + first + path).openConnection()
+        c.requestMethod = 'GET'
+        c.connectTimeout = 5000
+        c.readTimeout = 60000
+        c.setRequestProperty('Authorization', 'Bearer ' + token)
+        int code = c.responseCode
+        def stream = code == 200 ? c.inputStream : c.errorStream
+        return [code, stream == null ? '' : stream.getText('UTF-8')]
+    }
+    String prefix = (String) props.get('keyPrefix')
+    def (kc, kb) = get('/cache/keys?prefix=' + java.net.URLEncoder.encode(prefix, 'UTF-8') + '&amp;limit=1')
+    if (kc == 200) {
+        def j = new JsonSlurper().parseText(kb)
+        summary.append(' prefixTotal=').append(j.total)
+    } else {
+        summary.append(' prefixTotalError=').append(kc)
+    }
+    def (sc, sb) = get('/rt/cache/node-stats')
+    if (sc == 200) {
+        try {
+            def nodes = new JsonSlurper().parseText(sb).nodes
+            nodes.each { nd -&gt;
+                summary.append(' | ').append(nd.nodeId).append(' keys=').append(nd.keyCount)
+            }
+        } catch (Exception e) {
+            summary.append(' nodeStatsParseError=').append(e.message)
+        }
+    } else {
+        summary.append(' nodeStatsError=').append(sc)
+    }
+} catch (Throwable t) {
+    summary.append(' teardownError=').append(t.message)
+}
+log.info('[cache-test] summary: ' + summary.toString())
+SampleResult.setResponseData(summary.toString(), 'UTF-8')
+</stringProp><stringProp name="scriptLanguage">groovy</stringProp></JSR223Sampler><hashTree/></hashTree><ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="汇总报告" enabled="true"><boolProp name="ResultCollector.error_logging">false</boolProp><objProp><name>saveConfig</name><value class="SampleSaveConfiguration"><time>true</time><latency>true</latency><timestamp>true</timestamp><success>true</success><label>true</label><code>true</code><message>true</message><threadName>true</threadName><dataType>true</dataType><encoding>false</encoding><assertions>true</assertions><subresults>true</subresults><responseData>false</responseData><samplerData>false</samplerData><xml>false</xml><fieldNames>true</fieldNames><responseHeaders>false</responseHeaders><requestHeaders>false</requestHeaders><responseDataOnError>false</responseDataOnError><saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage><assertionsResultsToSave>0</assertionsResultsToSave><bytes>true</bytes><sentBytes>true</sentBytes><url>true</url><threadCounts>true</threadCounts><idleTime>true</idleTime><connectTime>true</connectTime></value></objProp><stringProp name="filename"></stringProp></ResultCollector><hashTree/>
+</hashTree>
+</hashTree>
+</jmeterTestPlan>

@@ -35,6 +35,15 @@ public interface CachePeerDirectory {
         return alivePeers();
     }
 
+    /**
+     * BUG-016：注册表中已知且 CACHE 期望态为 ACTIVE、但当前不在 serving 集合的节点
+     * （宕机 / 目录未收敛）。用于 /cache/stats 暴露缺失节点，让监控可感知降级。
+     * 默认空（单测桩/单机模式无此视图）。
+     */
+    default List<NodeId> missingNodes() {
+        return List.of();
+    }
+
     /** gRPC 数据面端点。 */
     record PeerEndpoint(String host, int grpcPort) {
 

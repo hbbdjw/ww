@@ -381,7 +381,13 @@ async function handleDeleteKey(key: string) {
 async function handleDeletePrefix(prefixPath: string) {
   try {
     const result = await deleteCachePrefixApi(prefixPath)
-    message.success(`已删除 ${result.deleted} 个 Key${result.failed > 0 ? `，${result.failed} 个失败` : ''}`)
+    if (result.truncated) {
+      message.warning(`已删除 ${result.deleted} 个 Key，仍有剩余，请重试`)
+    } else if (result.failed > 0) {
+      message.warning(`已删除 ${result.deleted} 个 Key，${result.failed} 个失败，请重试`)
+    } else {
+      message.success(`已删除 ${result.deleted} 个 Key`)
+    }
     await fetchKeys()
   } catch (e: any) {
     message.error(e.message || '删除失败')

@@ -378,10 +378,14 @@ public class StreamStore {
         }
 
         // 进入阻塞：注册 waiter
+        // BUG-005：仅在必要时创建空 stream 挂 waiter，并记录是否本次创建；
+        // finally 中回收“仍为空、无消费组、无其他 waiter”的临时 stream，避免幽灵流
+        boolean createdForWait = false;
         Stream stream = getOrNull(key);
         if (stream == null) {
             // stream 不存在：创建一个空 stream 以便注册 waiter（与 Redis MKSTREAM 类似语义）
             stream = getOrCreate(key);
+            createdForWait = true;
         }
         java.util.concurrent.CompletableFuture<List<StreamEntry>> waiter = new java.util.concurrent.CompletableFuture<>();
         stream.waiters.add(waiter);
@@ -407,7 +411,20 @@ public class StreamStore {
             }
         } finally {
             stream.waiters.remove(waiter);
+            if (createdForWait) {
+                reclaimIfEmpty(key, stream);
+            }
             if (acquired) BLOCKING_PERMITS.release();
+        }
+    }
+
+    /**
+     * BUG-005：回收为阻塞读临时创建的空 stream。
+     * 仅当映射仍指向同一实例时移除（并发重建/写入不会误删）；有消息或有消费组则保留。
+     */
+    private void reclaimIfEmpty(String key, Stream stream) {
+        if (stream.length.get() == 0L && stream.groups.isEmpty() && stream.waiters.isEmpty()) {
+            streams.remove(key, stream);
         }
     }
 
@@ -719,14 +736,27 @@ public class StreamStore {
         long now = System.currentTimeMillis();
 
         if (consumerName == null || consumerName.isEmpty()) {
-            // 概要形态
+            // 概要形态：BUG-004 修复——与详细形态一致，按 minIdleMs 过滤后再统计，
+            // 否则概要视图虚高且与详细查询矛盾
             Map<String, Long> consumerCounts = new LinkedHashMap<>();
-            for (Map.Entry<String, Consumer> ce : group.getConsumers().entrySet()) {
-                consumerCounts.put(ce.getKey(), (long) ce.getValue().pendingCount());
+            long total = 0L;
+            StreamId firstId = null;
+            StreamId lastId = null;
+            for (PelEntry pel : group.getPel().values()) {
+                if (minIdleMs > 0 && pel.idleTimeMs(now) < minIdleMs) {
+                    continue;
+                }
+                total++;
+                StreamId id = pel.getId();
+                if (firstId == null || id.compareTo(firstId) < 0) {
+                    firstId = id;
+                }
+                if (lastId == null || id.compareTo(lastId) > 0) {
+                    lastId = id;
+                }
+                consumerCounts.merge(pel.getConsumer(), 1L, Long::sum);
             }
-            StreamId firstId = group.getPel().isEmpty() ? null : group.getPel().firstKey();
-            StreamId lastId = group.getPel().isEmpty() ? null : group.getPel().lastKey();
-            return new PendingSummary(group.getPel().size(), firstId, lastId, consumerCounts);
+            return new PendingSummary(total, firstId, lastId, consumerCounts);
         }
 
         // 详细形态：按 [start, end] 范围、minIdle 过滤、consumer 过滤。

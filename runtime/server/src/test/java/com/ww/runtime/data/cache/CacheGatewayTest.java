@@ -434,6 +434,32 @@ class CacheGatewayTest {
         return capability;
     }
 
+    @Test
+    void mgetAcrossOwnersReturnsValuesInRequestOrder() {
+        gatewayN1.put("a1", "va1", 0); // 分区 0：本地 N1
+        gatewayN1.put("b1", "vb1", 0); // 分区 1：转发 N2
+        gatewayN1.put("a2", "va2", 0);
+        gatewayN1.put("b2", "vb2", 0);
+
+        // 跨属主 + 缺失 key 混合：并行路由后结果必须严格按请求顺序
+        Object result = gatewayN1.executeCommand(
+                new CacheCommandRequest("MGET", List.of("b1", "a1", "b2", "a2", "missing")));
+
+        assertThat(result).isInstanceOf(List.class);
+        @SuppressWarnings("unchecked")
+        List<Object> values = (List<Object>) result;
+        assertThat(values).containsExactly("vb1", "va1", "vb2", "va2", null);
+    }
+
+    @Test
+    void mgetSingleKeyTakesFastPath() {
+        gatewayN1.put("a1", "va1", 0);
+        Object result = gatewayN1.executeCommand(new CacheCommandRequest("MGET", List.of("a1")));
+        @SuppressWarnings("unchecked")
+        List<Object> values = (List<Object>) result;
+        assertThat(values).containsExactly("va1");
+    }
+
     private GrpcServerHost startHost(CacheCapability capability) throws Exception {
         GrpcServerHost host = new GrpcServerHost();
         host.addService(new CacheGrpcServer(capability));

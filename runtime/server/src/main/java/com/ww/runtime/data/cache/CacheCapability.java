@@ -70,7 +70,7 @@ public final class CacheCapability implements CapabilityModule {
     /** 迁移 cutover 停写窗口：partition → 冻结到期（单调毫秒，TTL 自愈）。 */
     private final java.util.concurrent.ConcurrentHashMap<Integer, Long> frozenPartitions =
             new java.util.concurrent.ConcurrentHashMap<>();
-    /** C16 第一步：缓存容量上限（key 数，&lt;=0 用引擎默认 100k） */
+    /** C16：缓存容量上限（key 数，&gt;0 生效；&lt;=0 表示不做 key 数淘汰） */
     private int cacheMaxSize = 0;
     /** 近似内存水位上限（字节，&lt;=0 不启用字节维度淘汰） */
     private long cacheMaxMemoryBytes = 0L;

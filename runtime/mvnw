@@ -42,7 +42,7 @@ CYGWIN* | MINGW*)
 esac
 
 # Use JDK 21 for this project (fallback if JAVA_HOME not set)
-[ -n "${JAVA_HOME-}" ] || JAVA_HOME="/c/Users/13472/.jdks/azul-21.0.8"
+[ -n "${JAVA_HOME-}" ] || JAVA_HOME="/d/jdks/corretto-21.0.8"
 
 # set JAVACMD and JAVACCMD
 set_java_home() {

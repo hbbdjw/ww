@@ -56,7 +56,15 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = extractToken(request);
         if (token != null) {
-            authenticate(token, request);
+            try {
+                authenticate(token, request);
+            } catch (AuthBackendUnavailableException e) {
+                // 会话缓存暂不可用（属主宕机/gRPC 取消/超时）：返回可重试的 503，
+                // 而不是 401——否则客户端会误判登录失效并陷入「重登也失败」的循环
+                logger.warn("auth backend unavailable: " + e.getMessage());
+                writeUnavailable(response);
+                return;
+            }
         }
         try {
             filterChain.doFilter(request, response);
@@ -79,10 +87,22 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
                     AuthenticatedUser.from(session), token, authorities);
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             SecurityContextHolder.getContext().setAuthentication(authentication);
+        } catch (AuthBackendUnavailableException e) {
+            // 传输层不可用：向上抛给 doFilterInternal 映射 503
+            throw e;
         } catch (RuntimeException e) {
-            // 会话/权限缓存不可用等任何异常：不设置认证，按未认证处理（fail-closed）
+            // 其余异常（会话/权限数据损坏等）：不设置认证，按未认证处理（fail-closed → 401）
             logger.warn("bearer authentication failed: " + e.getMessage());
         }
+    }
+
+    /** 503 可重试响应：带 Retry-After，语义区别于 401（登录态无效）。 */
+    private static void writeUnavailable(HttpServletResponse response) throws IOException {
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        response.setHeader(HttpHeaders.RETRY_AFTER, "2");
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"message\":\"认证服务暂时不可用，请稍后重试\"}");
+        response.getWriter().flush();
     }
 
     private static List<GrantedAuthority> toAuthorities(RbacStore.UserPermissions permissions) {

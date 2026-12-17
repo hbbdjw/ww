@@ -28,6 +28,11 @@ public class RuntimeLogStreamService {
 
     private static final long HEARTBEAT_SECONDS = 30;
 
+    /** SSE 连接最长存活 30 分钟：0L（无限）会让异常客户端永久占用内存与广播线程。 */
+    private static final long EMITTER_TIMEOUT_MS = 30 * 60 * 1000L;
+    /** 单进程订阅上限：超出时拒绝新连接，避免 emitters 无界增长。 */
+    private static final int MAX_SUBSCRIBERS = 64;
+
     private final LogBus logBus;
     private final ObjectMapper objectMapper;
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -67,7 +72,12 @@ public class RuntimeLogStreamService {
      * @param onClose 连接结束回调（可空）；供集群聚合 hub 关闭对端上游连接
      */
     public SseEmitter subscribe(String level, String node, String keyword, Runnable onClose) {
-        SseEmitter emitter = new SseEmitter(0L);
+        if (emitters.size() >= MAX_SUBSCRIBERS) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
+                    "too many log SSE subscribers: " + emitters.size());
+        }
+        SseEmitter emitter = new SseEmitter(EMITTER_TIMEOUT_MS);
         LogBus.Subscription busSub = logBus.subscribe(level, node, keyword,
                 record -> sendRecord(emitter, record), null);
         SseSubscription sub = new SseSubscription(emitter, busSub, onClose);

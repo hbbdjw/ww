@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -179,6 +180,14 @@ public class RuntimeAdminController {
             state = CapabilityState.valueOf(String.valueOf(desired).trim().toUpperCase(Locale.ROOT));
         } catch (RuntimeException e) {
             return badRequest("desired must be ACTIVE or DISABLED, got: " + desired);
+        }
+        // BUG-014：节点必须在注册表中存在（含 DEAD 墓碑，允许对宕机节点预置期望态），
+        // 否则 upsert 会写入幽灵能力记录污染 /rt/status
+        boolean known = nodeRegistry.listAll().stream()
+                .anyMatch(info -> info.id().equals(node));
+        if (!known) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "node not found: " + nodeId));
         }
         try {
             desiredStateWriter.setDesired(node, capability, state);

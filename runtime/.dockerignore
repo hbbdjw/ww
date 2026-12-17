@@ -1,9 +1,5 @@
-# 后端 Docker 构建忽略（构建上下文为项目根目录）
-.git
-.gitignore
-ww-ui/
-*.log
-.idea
-.vscode
-common/*/target
-core/*/target
+# 构建上下文为 runtime/ 目录：仅需 Dockerfile 与已编译 fat jar，
+# 排除前端源码/依赖（node_modules ~800MB）、工具目录等无关内容，加速镜像构建
+*
+!Dockerfile
+!server/target/runtime-server-1.0-SNAPSHOT.jar

@@ -34,20 +34,25 @@ import com.ww.runtime.lb.LbLoadBalancer;
 import com.ww.runtime.lb.ProxyFailureException;
 
 /**
- * 数据面请求反向代理过滤器（位于 springSecurityFilterChain 之后注册）。
+ * 数据面请求反向代理过滤器（位于 springSecurityFilterChain 之前注册）。
+ *
+ * <p><b>鉴权边界</b>：入口只做分发，不解析/校验 Bearer token；被代理请求由后端
+ * Spring Security 鉴权一次。本机自服务、LB 关闭或非代理路径继续进入本地 Security 链，
+ * 同样只鉴权一次，避免入口+后端重复鉴权。</p>
  *
  * <p>仅当以下条件<b>同时</b>满足时代理，否则直通本机处理：</p>
  * <ol>
  *   <li>LB 已启用（enabled=true，上游无 LBS/Nginx 形态）；</li>
  *   <li>本节点是页面指定的入口节点；</li>
  *   <li>请求路径命中页面配置的前缀（默认 {@code /cache/**}、{@code /storage/**}）；</li>
+ *   <li>请求路径不属于控制面/静态资源/运维端点；</li>
  *   <li>请求未携带 {@code X-RT-LB-Forwarded}（防环：被转发到目标节点后不再二次代理）。</li>
  * </ol>
  *
  * <p>选中本机 → 直接走过滤链（零转发）；选中远端 → JDK HttpClient 流式转发，
  * 回写状态码/响应头/流式响应体。GET/HEAD 连接失败可换另一 ACTIVE 节点重试 1 次，
- * 写方法绝不重试；无健康候选 503；转发失败 502。过滤器未预期异常 fail-open
- * （回退本机处理），避免 LB 缺陷拖死整个数据面。</p>
+ * 写方法绝不重试；无健康候选 503；转发失败 502。未预期异常直接返回 502——
+ * 此时请求体可能已被流式读取，不能再回退本地处理，避免半读请求被二次写入。</p>
  */
 public final class LbProxyFilter extends OncePerRequestFilter {
 
@@ -116,12 +121,12 @@ public final class LbProxyFilter extends OncePerRequestFilter {
             }
             forwardWithRetry(request, response, current, target);
         } catch (RuntimeException unexpected) {
-            // fail-open：LB 自身缺陷不应拖死数据面；响应已提交则无法回退，仅留日志
-            LOG.error("lb proxy unexpected failure, falling back to local handling: {}",
+            // 请求体可能已被流式读取，不能回退本地处理（会变成半读请求）；统一 502
+            LOG.error("lb proxy unexpected failure, returning 502: {}",
                     unexpected.getMessage(), unexpected);
             if (!response.isCommitted()) {
                 response.reset();
-                filterChain.doFilter(request, response);
+                writeJsonError(response, HttpStatus.BAD_GATEWAY, "load balancer: proxy failure");
             }
         }
     }
@@ -134,6 +139,10 @@ public final class LbProxyFilter extends OncePerRequestFilter {
             return false;
         }
         String path = pathWithinApplication(request);
+        // 入口不再鉴权，控制面/静态资源/运维端点必须留在本地 Security 链
+        if (LbConfig.isProtectedPath(path)) {
+            return false;
+        }
         PathContainer pathContainer = PathContainer.parsePath(path);
         for (PathPattern pattern : pathPatterns) {
             if (pattern.matches(pathContainer)) {

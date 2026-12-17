@@ -42,8 +42,9 @@ public record LbConfig(
     /** 精确保护项：即使页面配置也绝不允许代理。 */
     private static final Set<String> EXACT_PROTECTED = Set.of("/", "/index.html", "/favicon.ico");
 
-    /** 保护前缀根：控制面/登录/静态资源。 */
-    private static final List<String> PROTECTED_ROOTS = List.of("/rt", "/api", "/assets");
+    /** 保护前缀根：控制面/登录/静态资源/运维端点。 */
+    private static final List<String> PROTECTED_ROOTS = List.of(
+            "/rt", "/api", "/assets", "/actuator", "/error", "/swagger-ui", "/v3/api-docs");
 
     public LbConfig {
         if (strategy == null) {
@@ -131,10 +132,22 @@ public record LbConfig(
      * 判断前缀是否命中硬保护清单（控制面/登录/静态资源/根路径），任何情况下都不允许代理。
      */
     public static boolean isProtectedPrefix(String prefix) {
-        if (prefix == null || prefix.isBlank()) {
+        return isProtectedPath(prefix);
+    }
+
+    /**
+     * 路径是否属于控制面/静态资源/运维端点。代理热路径二次兜底：
+     * 即使配置校验被绕过，这些路径也绝不能被 LB 转发（入口不做鉴权，必须留在本地 Security 链）。
+     */
+    public static boolean isProtectedPath(String path) {
+        if (path == null || path.isBlank()) {
             return true;
         }
-        String p = prefix.trim().toLowerCase(Locale.ROOT);
+        String p = path.trim().toLowerCase(Locale.ROOT);
+        int query = p.indexOf('?');
+        if (query >= 0) {
+            p = p.substring(0, query);
+        }
         if (EXACT_PROTECTED.contains(p)) {
             return true;
         }

@@ -1,0 +1,868 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="ww cache 热点key查询压测" enabled="true">
+      <stringProp name="TestPlan.comments">热点key查询维度：setUp 播种 HOT_KEY_COUNT 个热点 key（hotkey:0..N-1），HOT_WARMUP 预热后，按 HOT_THREADS_L1..L4 四档并发严格串行执行 GET /cache/{key} 读压测（档位间共享同一批热点 key），每请求随机命中一个热点 key 并校验 200+值一致；tearDown 对比 /cache/stats 计算服务端命中率/错误增量并清理热点 key。聚合报告按 HOTKEY_WARMUP / HOTKEY_READ_L1..L4 / HOTKEY_SUMMARY 查看吞吐、P95/P99 与错误率。</stringProp>
+      <boolProp name="TestPlan.serialize_threadgroups">true</boolProp>
+      <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+        <collectionProp name="Arguments.arguments">
+          <elementProp name="HOST" elementType="Argument">
+            <stringProp name="Argument.name">HOST</stringProp>
+            <stringProp name="Argument.value">${__P(host,127.0.0.1)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="NODE_PORTS" elementType="Argument">
+            <stringProp name="Argument.name">NODE_PORTS</stringProp>
+            <stringProp name="Argument.value">${__P(node.ports,8091)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="USERNAME" elementType="Argument">
+            <stringProp name="Argument.name">USERNAME</stringProp>
+            <stringProp name="Argument.value">${__P(auth.user,admin)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="PASSWORD" elementType="Argument">
+            <stringProp name="Argument.name">PASSWORD</stringProp>
+            <stringProp name="Argument.value">${__P(auth.password,admin123)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_KEY_PREFIX" elementType="Argument">
+            <stringProp name="Argument.name">HOT_KEY_PREFIX</stringProp>
+            <stringProp name="Argument.value">${__P(hot.key.prefix,hotkey:)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_KEY_COUNT" elementType="Argument">
+            <stringProp name="Argument.name">HOT_KEY_COUNT</stringProp>
+            <stringProp name="Argument.value">${__P(hot.key.count,10)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_VALUE_BYTES" elementType="Argument">
+            <stringProp name="Argument.name">HOT_VALUE_BYTES</stringProp>
+            <stringProp name="Argument.value">${__P(hot.value.bytes,256)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_WARMUP_THREADS" elementType="Argument">
+            <stringProp name="Argument.name">HOT_WARMUP_THREADS</stringProp>
+            <stringProp name="Argument.value">${__P(hot.warmup.threads,16)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_WARMUP_DURATION" elementType="Argument">
+            <stringProp name="Argument.name">HOT_WARMUP_DURATION</stringProp>
+            <stringProp name="Argument.value">${__P(hot.warmup.duration,10)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_DURATION" elementType="Argument">
+            <stringProp name="Argument.name">HOT_DURATION</stringProp>
+            <stringProp name="Argument.value">${__P(hot.duration,60)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_RAMPUP" elementType="Argument">
+            <stringProp name="Argument.name">HOT_RAMPUP</stringProp>
+            <stringProp name="Argument.value">${__P(hot.rampup,5)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_THREADS_L1" elementType="Argument">
+            <stringProp name="Argument.name">HOT_THREADS_L1</stringProp>
+            <stringProp name="Argument.value">${__P(hot.threads.l1,20)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_THREADS_L2" elementType="Argument">
+            <stringProp name="Argument.name">HOT_THREADS_L2</stringProp>
+            <stringProp name="Argument.value">${__P(hot.threads.l2,50)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_THREADS_L3" elementType="Argument">
+            <stringProp name="Argument.name">HOT_THREADS_L3</stringProp>
+            <stringProp name="Argument.value">${__P(hot.threads.l3,100)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_THREADS_L4" elementType="Argument">
+            <stringProp name="Argument.name">HOT_THREADS_L4</stringProp>
+            <stringProp name="Argument.value">${__P(hot.threads.l4,200)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HOT_MIN_HIT_RATE" elementType="Argument">
+            <stringProp name="Argument.name">HOT_MIN_HIT_RATE</stringProp>
+            <stringProp name="Argument.value">${__P(hot.min.hit.rate,0.99)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="CLEANUP_HOT_KEYS" elementType="Argument">
+            <stringProp name="Argument.name">CLEANUP_HOT_KEYS</stringProp>
+            <stringProp name="Argument.value">${__P(hot.cleanup,true)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="REQUIRE_MIN_NODES" elementType="Argument">
+            <stringProp name="Argument.name">REQUIRE_MIN_NODES</stringProp>
+            <stringProp name="Argument.value">${__P(require.min.nodes,1)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+          <elementProp name="HEALTH_WAIT_SEC" elementType="Argument">
+            <stringProp name="Argument.name">HEALTH_WAIT_SEC</stringProp>
+            <stringProp name="Argument.value">${__P(health.wait.sec,60)}</stringProp>
+            <stringProp name="Argument.metadata">=</stringProp>
+          </elementProp>
+        </collectionProp>
+      </elementProp>
+    </TestPlan>
+    <hashTree>
+      <SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp-登录+播种热点key" enabled="true">
+        <intProp name="ThreadGroup.num_threads">1</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </SetupThreadGroup>
+      <hashTree>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="登录、就绪检查、写入热点key" enabled="true">
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename" />
+          <stringProp name="parameters" />
+          <stringProp name="script">
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+import java.nio.charset.StandardCharsets
+
+def fail = { String msg -&gt; throw new IllegalStateException(msg) }
+def v = { String name -&gt; (vars.get(name) ?: '').trim() }
+
+try {
+    String host = v('HOST')
+    def ports = v('NODE_PORTS').split(',').collect { it.trim() }.findAll { it }
+    if (ports.isEmpty()) fail('NODE_PORTS 为空')
+    props.put('hot.ports', ports.join(','))
+
+    int keyCount = v('HOT_KEY_COUNT') as int
+    int valueBytes = v('HOT_VALUE_BYTES') as int
+    String prefix = v('HOT_KEY_PREFIX')
+    if (keyCount &lt;= 0) fail('HOT_KEY_COUNT 必须 &gt; 0')
+    if (prefix.isEmpty()) fail('HOT_KEY_PREFIX 不能为空')
+    long waitSec = (v('HEALTH_WAIT_SEC') as long)
+
+    // 1. 所有入口端口健康检查
+    for (String p : ports) {
+        long deadline = System.currentTimeMillis() + waitSec * 1000L
+        boolean ok = false
+        while (!ok &amp;&amp; System.currentTimeMillis() &lt; deadline) {
+            try {
+                def c = (HttpURLConnection) new URL('http://' + host + ':' + p + '/rt/health').openConnection()
+                c.connectTimeout = 3000
+                c.readTimeout = 5000
+                ok = (c.responseCode == 200)
+            } catch (Exception ignored) {
+            }
+            if (!ok) Thread.sleep(1000)
+        }
+        if (!ok) fail('入口 ' + host + ':' + p + ' 在 ' + waitSec + 's 内 /rt/health 未就绪')
+    }
+
+    // 2. 登录（会话保存在集群 CACHE，CACHE 不可用时登录会失败）
+    String loginBody = JsonOutput.toJson([username: v('USERNAME'), password: v('PASSWORD')])
+    String token = null
+    long loginDeadline = System.currentTimeMillis() + waitSec * 1000L
+    while (token == null &amp;&amp; System.currentTimeMillis() &lt; loginDeadline) {
+        try {
+            def c = (HttpURLConnection) new URL('http://' + host + ':' + ports[0] + '/api/auth/login').openConnection()
+            c.requestMethod = 'POST'
+            c.doOutput = true
+            c.connectTimeout = 5000
+            c.readTimeout = 10000
+            c.setRequestProperty('Content-Type', 'application/json; charset=UTF-8')
+            c.outputStream.write(loginBody.getBytes(StandardCharsets.UTF_8))
+            int code = c.responseCode
+            def stream = code == 200 ? c.inputStream : c.errorStream
+            String body = stream == null ? '' : stream.getText('UTF-8')
+            if (code == 200) {
+                token = new JsonSlurper().parseText(body).token
+            } else {
+                log.warn('[hotkey-test] login HTTP ' + code + ': ' + body)
+            }
+        } catch (Exception e) {
+            log.warn('[hotkey-test] login retry: ' + e.message)
+        }
+        if (token == null) Thread.sleep(2000)
+    }
+    if (token == null) fail('登录失败（/api/auth/login），检查 USERNAME/PASSWORD')
+    props.put('authToken', token)
+
+    def readAll = { HttpURLConnection c -&gt;
+        int code = c.responseCode
+        def stream = (code &gt;= 200 &amp;&amp; code &lt; 400) ? c.inputStream : c.errorStream
+        String body = stream == null ? '' : stream.getText('UTF-8')
+        return [code, body]
+    }
+    def openGet = { String path -&gt;
+        def c = (HttpURLConnection) new URL('http://' + host + ':' + ports[0] + path).openConnection()
+        c.requestMethod = 'GET'
+        c.connectTimeout = 5000
+        c.readTimeout = 30000
+        c.setRequestProperty('Authorization', 'Bearer ' + token)
+        return c
+    }
+
+    // 3. CACHE 能力探针
+    def probe = readAll(openGet('/cache/keys?prefix=' + java.net.URLEncoder.encode(prefix, 'UTF-8') + '&amp;limit=1'))
+    if ((probe[0] as int) != 200) fail('CACHE 能力不可用（/cache/keys HTTP ' + probe[0] + '）: ' + probe[1])
+
+    // 4. 集群 CACHE ACTIVE 节点数校验
+    int minNodes = v('REQUIRE_MIN_NODES') as int
+    def st = readAll(openGet('/rt/status'))
+    if ((st[0] as int) != 200) fail('/rt/status HTTP ' + st[0] + ': ' + st[1])
+    def status = new JsonSlurper().parseText(st[1] as String)
+    int cacheActive = 0
+    (status.capabilities ?: []).each { cap -&gt;
+        if (cap.type == 'CACHE' &amp;&amp; cap.actual == 'ACTIVE') cacheActive++
+    }
+    if (cacheActive &lt; minNodes) fail('ACTIVE 的 CACHE 节点数不足：需要 ' + minNodes + '，实际 ' + cacheActive)
+    log.info('[hotkey-test] CACHE ACTIVE nodes=' + cacheActive + ' leader=' + status.leader)
+
+    // 5. 播种热点 key（幂等覆盖写，TTL=0 永不过期）
+    def makeValue = { int i -&gt;
+        StringBuilder sb = new StringBuilder('hot-value-' + i + '-')
+        while (sb.length() &lt; valueBytes) sb.append('x')
+        return sb.toString()
+    }
+    for (int i = 0; i &lt; keyCount; i++) {
+        String key = prefix + i
+        String value = makeValue(i)
+        String port = ports[i % ports.size()]
+        def c = (HttpURLConnection) new URL('http://' + host + ':' + port + '/cache/' + key + '?type=text').openConnection()
+        c.requestMethod = 'PUT'
+        c.doOutput = true
+        c.connectTimeout = 5000
+        c.readTimeout = 15000
+        c.setRequestProperty('Authorization', 'Bearer ' + token)
+        c.setRequestProperty('Content-Type', 'text/plain; charset=UTF-8')
+        c.outputStream.write(value.getBytes(StandardCharsets.UTF_8))
+        def r = readAll(c)
+        if ((r[0] as int) != 200) fail('播种热点 key 失败 key=' + key + ' HTTP ' + r[0] + ': ' + r[1])
+        props.put('hot.key.' + i, key)
+        props.put('hot.value.' + i, value)
+    }
+
+    // 6. 播种后回读校验
+    for (int i = 0; i &lt; keyCount; i++) {
+        String key = props.get('hot.key.' + i)
+        String expected = props.get('hot.value.' + i)
+        def r = readAll(openGet('/cache/' + key))
+        if ((r[0] as int) != 200) fail('热点 key 回读失败 key=' + key + ' HTTP ' + r[0] + ': ' + r[1])
+        def actual = new JsonSlurper().parseText(r[1] as String).value
+        if (actual == null || actual.toString() != expected) {
+            fail('热点 key 回读值不一致 key=' + key)
+        }
+    }
+
+    // 7. 记录压测前服务端指标快照（用于 tearDown 计算增量命中率）
+    def ss = readAll(openGet('/cache/stats'))
+    if ((ss[0] as int) != 200) fail('/cache/stats HTTP ' + ss[0] + ': ' + ss[1])
+    Map before = [:]
+    new JsonSlurper().parseText(ss[1] as String).nodes.each { n -&gt;
+        def m = (n.stats ?: [:]).metrics ?: [:]
+        before[n.nodeId] = [
+                hits: (m.hits ?: 0) as long,
+                misses: (m.misses ?: 0) as long,
+                errors: (m.errors ?: 0) as long,
+                commandsTotal: (m.commandsTotal ?: 0) as long
+        ]
+    }
+    props.put('statsBefore', JsonOutput.toJson(before))
+
+    String msg = 'seeded hot keys=' + keyCount + ' prefix=' + prefix + ' valueBytes=' + valueBytes +
+            ' entries=' + ports.join(',') + ' cacheActive=' + cacheActive + ' leader=' + status.leader
+    log.info('[hotkey-test] ' + msg)
+    SampleResult.setResponseData(msg, 'UTF-8')
+} catch (Exception e) {
+    log.error('[hotkey-test] setUp failed: ' + e.message, e)
+    SampleResult.setSuccessful(false)
+    SampleResult.setResponseData('SETUP FAILED: ' + e.message, 'UTF-8')
+    throw e
+}
+</stringProp>
+          <stringProp name="scriptLanguage">groovy</stringProp>
+        </JSR223Sampler>
+        <hashTree />
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="HOTKEY_WARMUP-预热" enabled="true">
+        <stringProp name="ThreadGroup.num_threads">${HOT_WARMUP_THREADS}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">2</stringProp>
+        <stringProp name="ThreadGroup.duration">${HOT_WARMUP_DURATION}</stringProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">-1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HOTKEY_WARMUP" enabled="true">
+          <intProp name="HTTPSampler.connect_timeout">5000</intProp>
+          <intProp name="HTTPSampler.response_timeout">15000</intProp>
+          <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+          <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <stringProp name="HTTPSampler.path">/cache/${HOT_KEY}</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="选热点key+入口端口" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+int n = vars.get('HOT_KEY_COUNT') as int
+int idx = java.util.concurrent.ThreadLocalRandom.current().nextInt(n)
+vars.put('HOT_KEY', props.get('hot.key.' + idx))
+vars.put('HOT_EXPECTED', props.get('hot.value.' + idx))
+def ports = props.get('hot.ports').split(',')
+int pi = java.util.concurrent.ThreadLocalRandom.current().nextInt(ports.length)
+vars.put('PORT', ports[pi].trim())
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223PreProcessor>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+String key = vars.get('HOT_KEY')
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('GET 期望 200，实际 ' + code + ' key=' + key + ': ' + body.take(300))
+    return
+}
+try {
+    def json = new groovy.json.JsonSlurper().parseText(body)
+    String expected = vars.get('HOT_EXPECTED')
+    if (json.value == null || json.value.toString() != expected) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage('值不一致 key=' + key + ' expectedLen=' + (expected == null ? -1 : expected.length()) +
+                ' actual=' + (json.value == null ? 'null' : json.value.toString().take(80)))
+    }
+} catch (Exception e) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('响应非 JSON key=' + key + ': ' + body.take(200) + ' err=' + e.message)
+}
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="HOTKEY_READ_L1-并发档1" enabled="true">
+        <stringProp name="ThreadGroup.num_threads">${HOT_THREADS_L1}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${HOT_RAMPUP}</stringProp>
+        <stringProp name="ThreadGroup.duration">${HOT_DURATION}</stringProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">-1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HOTKEY_READ_L1" enabled="true">
+          <intProp name="HTTPSampler.connect_timeout">5000</intProp>
+          <intProp name="HTTPSampler.response_timeout">15000</intProp>
+          <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+          <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <stringProp name="HTTPSampler.path">/cache/${HOT_KEY}</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="选热点key+入口端口" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+int n = vars.get('HOT_KEY_COUNT') as int
+int idx = java.util.concurrent.ThreadLocalRandom.current().nextInt(n)
+vars.put('HOT_KEY', props.get('hot.key.' + idx))
+vars.put('HOT_EXPECTED', props.get('hot.value.' + idx))
+def ports = props.get('hot.ports').split(',')
+int pi = java.util.concurrent.ThreadLocalRandom.current().nextInt(ports.length)
+vars.put('PORT', ports[pi].trim())
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223PreProcessor>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+String key = vars.get('HOT_KEY')
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('GET 期望 200，实际 ' + code + ' key=' + key + ': ' + body.take(300))
+    return
+}
+try {
+    def json = new groovy.json.JsonSlurper().parseText(body)
+    String expected = vars.get('HOT_EXPECTED')
+    if (json.value == null || json.value.toString() != expected) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage('值不一致 key=' + key + ' expectedLen=' + (expected == null ? -1 : expected.length()) +
+                ' actual=' + (json.value == null ? 'null' : json.value.toString().take(80)))
+    }
+} catch (Exception e) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('响应非 JSON key=' + key + ': ' + body.take(200) + ' err=' + e.message)
+}
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="HOTKEY_READ_L2-并发档2" enabled="true">
+        <stringProp name="ThreadGroup.num_threads">${HOT_THREADS_L2}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${HOT_RAMPUP}</stringProp>
+        <stringProp name="ThreadGroup.duration">${HOT_DURATION}</stringProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">-1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HOTKEY_READ_L2" enabled="true">
+          <intProp name="HTTPSampler.connect_timeout">5000</intProp>
+          <intProp name="HTTPSampler.response_timeout">15000</intProp>
+          <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+          <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <stringProp name="HTTPSampler.path">/cache/${HOT_KEY}</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="选热点key+入口端口" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+int n = vars.get('HOT_KEY_COUNT') as int
+int idx = java.util.concurrent.ThreadLocalRandom.current().nextInt(n)
+vars.put('HOT_KEY', props.get('hot.key.' + idx))
+vars.put('HOT_EXPECTED', props.get('hot.value.' + idx))
+def ports = props.get('hot.ports').split(',')
+int pi = java.util.concurrent.ThreadLocalRandom.current().nextInt(ports.length)
+vars.put('PORT', ports[pi].trim())
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223PreProcessor>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+String key = vars.get('HOT_KEY')
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('GET 期望 200，实际 ' + code + ' key=' + key + ': ' + body.take(300))
+    return
+}
+try {
+    def json = new groovy.json.JsonSlurper().parseText(body)
+    String expected = vars.get('HOT_EXPECTED')
+    if (json.value == null || json.value.toString() != expected) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage('值不一致 key=' + key + ' expectedLen=' + (expected == null ? -1 : expected.length()) +
+                ' actual=' + (json.value == null ? 'null' : json.value.toString().take(80)))
+    }
+} catch (Exception e) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('响应非 JSON key=' + key + ': ' + body.take(200) + ' err=' + e.message)
+}
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="HOTKEY_READ_L3-并发档3" enabled="true">
+        <stringProp name="ThreadGroup.num_threads">${HOT_THREADS_L3}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${HOT_RAMPUP}</stringProp>
+        <stringProp name="ThreadGroup.duration">${HOT_DURATION}</stringProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">-1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HOTKEY_READ_L3" enabled="true">
+          <intProp name="HTTPSampler.connect_timeout">5000</intProp>
+          <intProp name="HTTPSampler.response_timeout">15000</intProp>
+          <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+          <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <stringProp name="HTTPSampler.path">/cache/${HOT_KEY}</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="选热点key+入口端口" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+int n = vars.get('HOT_KEY_COUNT') as int
+int idx = java.util.concurrent.ThreadLocalRandom.current().nextInt(n)
+vars.put('HOT_KEY', props.get('hot.key.' + idx))
+vars.put('HOT_EXPECTED', props.get('hot.value.' + idx))
+def ports = props.get('hot.ports').split(',')
+int pi = java.util.concurrent.ThreadLocalRandom.current().nextInt(ports.length)
+vars.put('PORT', ports[pi].trim())
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223PreProcessor>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+String key = vars.get('HOT_KEY')
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('GET 期望 200，实际 ' + code + ' key=' + key + ': ' + body.take(300))
+    return
+}
+try {
+    def json = new groovy.json.JsonSlurper().parseText(body)
+    String expected = vars.get('HOT_EXPECTED')
+    if (json.value == null || json.value.toString() != expected) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage('值不一致 key=' + key + ' expectedLen=' + (expected == null ? -1 : expected.length()) +
+                ' actual=' + (json.value == null ? 'null' : json.value.toString().take(80)))
+    }
+} catch (Exception e) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('响应非 JSON key=' + key + ': ' + body.take(200) + ' err=' + e.message)
+}
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="HOTKEY_READ_L4-并发档4" enabled="true">
+        <stringProp name="ThreadGroup.num_threads">${HOT_THREADS_L4}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${HOT_RAMPUP}</stringProp>
+        <stringProp name="ThreadGroup.duration">${HOT_DURATION}</stringProp>
+        <longProp name="ThreadGroup.delay">0</longProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">-1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </ThreadGroup>
+      <hashTree>
+        <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="鉴权" enabled="true">
+          <collectionProp name="HeaderManager.headers">
+            <elementProp name="" elementType="Header">
+              <stringProp name="Header.name">Authorization</stringProp>
+              <stringProp name="Header.value">Bearer ${__P(authToken)}</stringProp>
+            </elementProp>
+          </collectionProp>
+        </HeaderManager>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HOTKEY_READ_L4" enabled="true">
+          <intProp name="HTTPSampler.connect_timeout">5000</intProp>
+          <intProp name="HTTPSampler.response_timeout">15000</intProp>
+          <stringProp name="HTTPSampler.domain">${HOST}</stringProp>
+          <stringProp name="HTTPSampler.port">${PORT}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <stringProp name="HTTPSampler.path">/cache/${HOT_KEY}</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="用户定义的变量">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="选热点key+入口端口" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+int n = vars.get('HOT_KEY_COUNT') as int
+int idx = java.util.concurrent.ThreadLocalRandom.current().nextInt(n)
+vars.put('HOT_KEY', props.get('hot.key.' + idx))
+vars.put('HOT_EXPECTED', props.get('hot.value.' + idx))
+def ports = props.get('hot.ports').split(',')
+int pi = java.util.concurrent.ThreadLocalRandom.current().nextInt(ports.length)
+vars.put('PORT', ports[pi].trim())
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223PreProcessor>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="断言 200+值一致" enabled="true">
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename" />
+            <stringProp name="parameters" />
+            <stringProp name="script">
+def code = SampleResult.getResponseCode()
+String body = SampleResult.getResponseDataAsString()
+String key = vars.get('HOT_KEY')
+if (code != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('GET 期望 200，实际 ' + code + ' key=' + key + ': ' + body.take(300))
+    return
+}
+try {
+    def json = new groovy.json.JsonSlurper().parseText(body)
+    String expected = vars.get('HOT_EXPECTED')
+    if (json.value == null || json.value.toString() != expected) {
+        AssertionResult.setFailure(true)
+        AssertionResult.setFailureMessage('值不一致 key=' + key + ' expectedLen=' + (expected == null ? -1 : expected.length()) +
+                ' actual=' + (json.value == null ? 'null' : json.value.toString().take(80)))
+    }
+} catch (Exception e) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('响应非 JSON key=' + key + ': ' + body.take(200) + ' err=' + e.message)
+}
+</stringProp>
+            <stringProp name="scriptLanguage">groovy</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+      <PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown-服务端指标+清理" enabled="true">
+        <intProp name="ThreadGroup.num_threads">1</intProp>
+        <intProp name="ThreadGroup.ramp_time">1</intProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器">
+          <stringProp name="LoopController.loops">1</stringProp>
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+        </elementProp>
+      </PostThreadGroup>
+      <hashTree>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="HOTKEY_SUMMARY-服务端命中率与清理" enabled="true">
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="filename" />
+          <stringProp name="parameters" />
+          <stringProp name="script">
+import groovy.json.JsonSlurper
+
+String host = vars.get('HOST')
+def ports = (vars.get('NODE_PORTS') ?: '').split(',').collect { it.trim() }.findAll { it }
+String token = props.get('authToken')
+def lines = []
+def gateFail = []
+try {
+    // 1. 服务端指标增量（命中率 / 错误）
+    def c = (HttpURLConnection) new URL('http://' + host + ':' + ports[0] + '/cache/stats').openConnection()
+    c.requestMethod = 'GET'
+    c.connectTimeout = 5000
+    c.readTimeout = 30000
+    c.setRequestProperty('Authorization', 'Bearer ' + token)
+    int code = c.responseCode
+    def stream = code == 200 ? c.inputStream : c.errorStream
+    String body = stream == null ? '' : stream.getText('UTF-8')
+    if (code != 200) {
+        gateFail &lt;&lt; ('/cache/stats HTTP ' + code + ': ' + body.take(200))
+    } else {
+        Map before = new JsonSlurper().parseText(props.get('statsBefore') ?: '{}')
+        long dHits = 0L, dMisses = 0L, dErrors = 0L, dCommands = 0L
+        new JsonSlurper().parseText(body).nodes.each { n -&gt;
+            def st = n.stats ?: [:]
+            def m = st.metrics ?: [:]
+            def b = before[n.nodeId] ?: [hits: 0L, misses: 0L, errors: 0L, commandsTotal: 0L]
+            long dh = (m.hits ?: 0) as long - (b.hits as long)
+            long dm = (m.misses ?: 0) as long - (b.misses as long)
+            long de = (m.errors ?: 0) as long - (b.errors as long)
+            long dc = (m.commandsTotal ?: 0) as long - (b.commandsTotal as long)
+            dHits += dh; dMisses += dm; dErrors += de; dCommands += dc
+            lines &lt;&lt; ('node=' + n.nodeId + ' keys=' + (st.keys ?: 0) + ' hitsDelta=' + dh +
+                    ' missesDelta=' + dm + ' errorsDelta=' + de + ' lruEvictions=' + (st.lruEvictions ?: 0))
+        }
+        double total = (double) (dHits + dMisses)
+        double hitRate = total &gt; 0 ? dHits / total : 0.0d
+        double minHitRate = (vars.get('HOT_MIN_HIT_RATE') as double)
+        lines &lt;&lt; ('serverHitsDelta=' + dHits + ' serverMissesDelta=' + dMisses +
+                ' serverHitRate=' + String.format('%.6f', hitRate) + ' serverErrorsDelta=' + dErrors)
+        if (dErrors &gt; 0) gateFail &lt;&lt; ('服务端 errors 增量=' + dErrors)
+        if (total &gt; 0 &amp;&amp; hitRate &lt; minHitRate) gateFail &lt;&lt; ('服务端命中率 ' + String.format('%.6f', hitRate) + ' 低于阈值 ' + minHitRate)
+        if (total &lt;= 0) gateFail &lt;&lt; '服务端没有任何命中记录，请求可能未打到 cache'
+    }
+} catch (Exception e) {
+    gateFail &lt;&lt; ('读取 /cache/stats 失败: ' + e.message)
+}
+
+// 2. 清理热点 key
+int deleted = 0
+int delFailed = 0
+boolean cleanup = (vars.get('CLEANUP_HOT_KEYS') ?: 'true').trim().equalsIgnoreCase('true')
+if (cleanup) {
+    int n = vars.get('HOT_KEY_COUNT') as int
+    for (int i = 0; i &lt; n; i++) {
+        String key = props.get('hot.key.' + i)
+        if (key == null) continue
+        try {
+            def c = (HttpURLConnection) new URL('http://' + host + ':' + ports[0] + '/cache/' + key).openConnection()
+            c.requestMethod = 'DELETE'
+            c.connectTimeout = 5000
+            c.readTimeout = 15000
+            c.setRequestProperty('Authorization', 'Bearer ' + token)
+            int code = c.responseCode
+            if (code == 204 || code == 200) deleted++ else delFailed++
+        } catch (Exception e) {
+            delFailed++
+        }
+    }
+    lines &lt;&lt; ('cleanup deleted=' + deleted + ' failed=' + delFailed)
+}
+
+lines &lt;&lt; ('gate=' + (gateFail.isEmpty() ? 'PASS' : 'FAIL: ' + gateFail.join('; ')))
+String summary = lines.join('\n')
+log.info('[hotkey-test] summary:\n' + summary)
+SampleResult.setResponseData(summary, 'UTF-8')
+if (!gateFail.isEmpty()) {
+    SampleResult.setSuccessful(false)
+    SampleResult.setResponseMessage(gateFail.join('; '))
+}
+</stringProp>
+          <stringProp name="scriptLanguage">groovy</stringProp>
+        </JSR223Sampler>
+        <hashTree />
+      </hashTree>
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="汇总报告" enabled="true">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time>
+            <latency>true</latency>
+            <timestamp>true</timestamp>
+            <success>true</success>
+            <label>true</label>
+            <code>true</code>
+            <message>true</message>
+            <threadName>true</threadName>
+            <dataType>true</dataType>
+            <encoding>false</encoding>
+            <assertions>true</assertions>
+            <subresults>false</subresults>
+            <responseData>false</responseData>
+            <samplerData>false</samplerData>
+            <xml>false</xml>
+            <fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders>
+            <requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>true</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>true</bytes>
+            <sentBytes>true</sentBytes>
+            <url>true</url>
+            <threadCounts>true</threadCounts>
+            <idleTime>true</idleTime>
+            <connectTime>true</connectTime>
+          </value>
+        </objProp>
+        <stringProp name="filename" />
+      </ResultCollector>
+      <hashTree />
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
